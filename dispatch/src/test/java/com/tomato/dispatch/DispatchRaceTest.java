@@ -1,0 +1,192 @@
+package com.tomato.dispatch;
+
+import com.tomato.dispatch.application.DispatchService;
+import com.tomato.dispatch.application.LocationService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.server.ResponseStatusException;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Testcontainers
+@SpringBootTest(properties = {
+        "DISPATCH_SEARCH_POLL_MS=600000",
+        "DISPATCH_EXPIRY_POLL_MS=600000",
+        "OUTBOX_POLL_MS=600000",
+        "OFFLINE_REAPER_MS=600000"
+})
+class DispatchRaceTest {
+
+    @Container
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Container
+    static GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+    @DynamicPropertySource
+    static void props(DynamicPropertyRegistry r) {
+        r.add("spring.datasource.url", postgres::getJdbcUrl);
+        r.add("spring.datasource.username", postgres::getUsername);
+        r.add("spring.datasource.password", postgres::getPassword);
+        r.add("spring.data.redis.host", redis::getHost);
+        r.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
+        r.add("spring.data.redis.password", () -> "");
+    }
+
+    @Autowired
+    private DispatchService dispatchService;
+
+    @Autowired
+    private LocationService locationService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @BeforeEach
+    void resetState() {
+        jdbc.execute("DELETE FROM dispatch_audit; DELETE FROM assignment; DELETE FROM offer; DELETE FROM dispatch_job; DELETE FROM outbox; DELETE FROM inbox; DELETE FROM rider;");
+        redisTemplate.getConnectionFactory().getConnection().serverCommands().flushDb();
+    }
+
+    private void seedRider(String id, int capacity, double lat, double lng) {
+        jdbc.update("INSERT INTO rider(id, capacity, used_slots, enabled) VALUES (?, ?, 0, TRUE)", id, capacity);
+        locationService.recordLocation(id, lat, lng);
+    }
+
+    @Test
+    void twoWorkersOnOneOrderCreateExactlyOneOffer() throws Exception {
+        seedRider("r1", 2, 19.076, 72.8777);
+        String orderId = "order_" + UUID.randomUUID();
+        dispatchService.recordOrderReady(UUID.randomUUID(), orderId, 1, 19.076, 72.8777);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        Future<Optional<String>> f1 = pool.submit(() -> { barrier.await(); return dispatchService.tryCreateOffer(orderId); });
+        Future<Optional<String>> f2 = pool.submit(() -> { barrier.await(); return dispatchService.tryCreateOffer(orderId); });
+
+        Optional<String> o1 = f1.get(10, TimeUnit.SECONDS);
+        Optional<String> o2 = f2.get(10, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertEquals(1, (o1.isPresent() ? 1 : 0) + (o2.isPresent() ? 1 : 0));
+        Integer pending = jdbc.queryForObject("SELECT count(*) FROM offer WHERE order_id = ? AND status = 'PENDING'", Integer.class, orderId);
+        assertEquals(1, pending);
+        Integer used = jdbc.queryForObject("SELECT used_slots FROM rider WHERE id = 'r1'", Integer.class);
+        assertEquals(1, used);
+    }
+
+    @Test
+    void twoOrdersForLastCapacitySlotAllowExactlyOne() throws Exception {
+        seedRider("r_cap1", 1, 19.076, 72.8777);
+        String oA = "order_a_" + UUID.randomUUID();
+        String oB = "order_b_" + UUID.randomUUID();
+        dispatchService.recordOrderReady(UUID.randomUUID(), oA, 1, 19.076, 72.8777);
+        dispatchService.recordOrderReady(UUID.randomUUID(), oB, 1, 19.076, 72.8777);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        Future<Optional<String>> fA = pool.submit(() -> { barrier.await(); return dispatchService.tryCreateOffer(oA); });
+        Future<Optional<String>> fB = pool.submit(() -> { barrier.await(); return dispatchService.tryCreateOffer(oB); });
+
+        int offered = (fA.get(10, TimeUnit.SECONDS).isPresent() ? 1 : 0)
+                + (fB.get(10, TimeUnit.SECONDS).isPresent() ? 1 : 0);
+        pool.shutdown();
+
+        assertEquals(1, offered, "Only one order may reserve the single capacity slot");
+        Integer used = jdbc.queryForObject("SELECT used_slots FROM rider WHERE id = 'r_cap1'", Integer.class);
+        assertEquals(1, used);
+    }
+
+    @Test
+    void acceptAfterDeadlineExpiresAndReleasesSlot() {
+        seedRider("r_exp", 1, 19.076, 72.8777);
+        String orderId = "order_exp_" + UUID.randomUUID();
+        dispatchService.recordOrderReady(UUID.randomUUID(), orderId, 1, 19.076, 72.8777);
+        String offerId = dispatchService.tryCreateOffer(orderId).orElseThrow();
+
+        // Force deadline past DB clock_timestamp()
+        jdbc.update("UPDATE offer SET expires_at = clock_timestamp() - interval '1 second' WHERE id = ?", offerId);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> dispatchService.acceptOffer("r_exp", offerId));
+        assertEquals(HttpStatus.GONE, ex.getStatusCode());
+
+        assertEquals("EXPIRED", jdbc.queryForObject("SELECT status FROM offer WHERE id = ?", String.class, offerId));
+        assertEquals(0, jdbc.queryForObject("SELECT used_slots FROM rider WHERE id = 'r_exp'", Integer.class));
+        assertEquals("SEARCHING", jdbc.queryForObject("SELECT status FROM dispatch_job WHERE order_id = ?", String.class, orderId));
+    }
+
+    @Test
+    void duplicateAcceptIsIdempotent() {
+        seedRider("r_dup", 2, 19.076, 72.8777);
+        String orderId = "order_dup_" + UUID.randomUUID();
+        dispatchService.recordOrderReady(UUID.randomUUID(), orderId, 1, 19.076, 72.8777);
+        String offerId = dispatchService.tryCreateOffer(orderId).orElseThrow();
+
+        var r1 = dispatchService.acceptOffer("r_dup", offerId);
+        var r2 = dispatchService.acceptOffer("r_dup", offerId);
+
+        assertEquals("ASSIGNED", r1.status());
+        assertEquals("ASSIGNED", r2.status());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM assignment WHERE order_id = ? AND status = 'ACTIVE'", Integer.class, orderId));
+        assertEquals(1, jdbc.queryForObject("SELECT used_slots FROM rider WHERE id = 'r_dup'", Integer.class));
+    }
+
+    @Test
+    void cancelRacingAgainstAcceptEndsCancelledWithZeroUsedSlots() throws Exception {
+        seedRider("r_cancel", 1, 19.076, 72.8777);
+        String orderId = "order_cancel_" + UUID.randomUUID();
+        dispatchService.recordOrderReady(UUID.randomUUID(), orderId, 1, 19.076, 72.8777);
+        String offerId = dispatchService.tryCreateOffer(orderId).orElseThrow();
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        AtomicInteger acceptResult = new AtomicInteger(0);
+        Future<?> fAccept = pool.submit(() -> {
+            try {
+                barrier.await();
+                dispatchService.acceptOffer("r_cancel", offerId);
+                acceptResult.set(200);
+            } catch (ResponseStatusException ex) {
+                acceptResult.set(ex.getStatusCode().value());
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        Future<?> fCancel = pool.submit(() -> {
+            try {
+                barrier.await();
+                dispatchService.handleOrderCancelled(UUID.randomUUID(), orderId, 2, "customer cancel");
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        fAccept.get(10, TimeUnit.SECONDS);
+        fCancel.get(10, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertEquals("CANCELLED", jdbc.queryForObject("SELECT status FROM dispatch_job WHERE order_id = ?", String.class, orderId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM assignment WHERE order_id = ? AND status = 'ACTIVE'", Integer.class, orderId));
+        assertEquals(0, jdbc.queryForObject("SELECT used_slots FROM rider WHERE id = 'r_cancel'", Integer.class));
+    }
+}
