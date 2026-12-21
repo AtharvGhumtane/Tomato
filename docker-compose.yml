@@ -265,7 +265,8 @@ services:
     container_name: tomato-ai-support
     environment:
       SERVER_PORT: 8080
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-change_me_gemini_api_key}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
       SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
     volumes:
