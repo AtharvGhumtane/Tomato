@@ -1,0 +1,258 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tomato-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_ROOT_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_ROOT_PASSWORD}
+      AUTH_DB_USER: ${AUTH_DB_USER}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      ORDER_DB_USER: ${ORDER_DB_USER}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD}
+      DISPATCH_DB_USER: ${DISPATCH_DB_USER}
+      DISPATCH_DB_PASSWORD: ${DISPATCH_DB_PASSWORD}
+      PAYMENT_DB_USER: ${PAYMENT_DB_USER}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD}
+      TRACKING_DB_USER: ${TRACKING_DB_USER}
+      TRACKING_DB_PASSWORD: ${TRACKING_DB_PASSWORD}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ROOT_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: tomato-redis
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-change_me_redis}", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-change_me_redis} ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: tomato-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-tomato_mq}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    container_name: tomato-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: 8080
+      JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:8080}
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      auth:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  auth:
+    build:
+      context: .
+      dockerfile: auth/Dockerfile
+    container_name: tomato-auth
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
+      SPRING_DATASOURCE_USERNAME: ${AUTH_DB_USER:-auth_user}
+      SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD:-change_me_auth_db}
+      JWT_USER_PRIVATE_KEY_PATH: ${JWT_USER_PRIVATE_KEY_PATH:-/run/secrets/user_jwt_private.pem}
+      JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
+      SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
+      EVAL_ENABLED: ${EVAL_ENABLED:-false}
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  order:
+    build:
+      context: .
+      dockerfile: order/Dockerfile
+    container_name: tomato-order
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/order_db
+      SPRING_DATASOURCE_USERNAME: ${ORDER_DB_USER:-order_user}
+      SPRING_DATASOURCE_PASSWORD: ${ORDER_DB_PASSWORD:-change_me_order_db}
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER:-tomato_mq}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
+      JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
+      SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
+      SERVICE_JWT_PUBLIC_KEY_PATH: ${SERVICE_JWT_PUBLIC_KEY_PATH:-/run/secrets/service_jwt_public.pem}
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  dispatch:
+    build:
+      context: .
+      dockerfile: dispatch/Dockerfile
+    container_name: tomato-dispatch
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/dispatch_db
+      SPRING_DATASOURCE_USERNAME: ${DISPATCH_DB_USER:-dispatch_user}
+      SPRING_DATASOURCE_PASSWORD: ${DISPATCH_DB_PASSWORD:-change_me_dispatch_db}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-change_me_redis}
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER:-tomato_mq}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
+      JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
+      SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
+      SERVICE_JWT_PUBLIC_KEY_PATH: ${SERVICE_JWT_PUBLIC_KEY_PATH:-/run/secrets/service_jwt_public.pem}
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  payment:
+    build:
+      context: .
+      dockerfile: payment/Dockerfile
+    container_name: tomato-payment
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment_db
+      SPRING_DATASOURCE_USERNAME: ${PAYMENT_DB_USER:-payment_user}
+      SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DB_PASSWORD:-change_me_payment_db}
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER:-tomato_mq}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-change_me_webhook_secret}
+      SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
+      SERVICE_JWT_PUBLIC_KEY_PATH: ${SERVICE_JWT_PUBLIC_KEY_PATH:-/run/secrets/service_jwt_public.pem}
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  tracking:
+    build:
+      context: .
+      dockerfile: tracking/Dockerfile
+    container_name: tomato-tracking
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tracking_db
+      SPRING_DATASOURCE_USERNAME: ${TRACKING_DB_USER:-tracking_user}
+      SPRING_DATASOURCE_PASSWORD: ${TRACKING_DB_PASSWORD:-change_me_tracking_db}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-change_me_redis}
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER:-tomato_mq}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
+      JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
+      SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
+      SERVICE_JWT_PUBLIC_KEY_PATH: ${SERVICE_JWT_PUBLIC_KEY_PATH:-/run/secrets/service_jwt_public.pem}
+      ETA_SPEED_KMH: ${ETA_SPEED_KMH:-20}
+      ETA_ROAD_FACTOR: ${ETA_ROAD_FACTOR:-1.4}
+      ETA_BUFFER_MIN: ${ETA_BUFFER_MIN:-2}
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  ai-support:
+    build:
+      context: .
+      dockerfile: ai-support/Dockerfile
+    container_name: tomato-ai-support
+    environment:
+      SERVER_PORT: 8080
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-change_me_gemini_api_key}
+      JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
+      SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      order:
+        condition: service_started
+      tracking:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+volumes:
+  pg_data:
+  redis_data:
+  rabbitmq_data:
+
+networks:
+  tomato-net:
+    driver: bridge

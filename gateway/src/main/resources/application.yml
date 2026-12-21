@@ -1,0 +1,74 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: tomato-gateway
+  cloud:
+    gateway:
+      routes:
+        - id: auth-login
+          uri: http://auth:8080
+          predicates:
+            - Path=/api/auth/login
+            - Method=POST
+        - id: eval-actors
+          uri: http://auth:8080
+          predicates:
+            - Path=/api/eval/actors
+            - Method=POST
+        - id: orders-create
+          uri: http://order:8080
+          predicates:
+            - Path=/api/orders
+            - Method=POST
+        - id: orders-get
+          uri: http://order:8080
+          predicates:
+            - Path=/api/orders/{id}
+            - Method=GET
+        - id: orders-status
+          uri: http://order:8080
+          predicates:
+            - Path=/api/orders/{id}/status
+            - Method=POST
+        - id: rider-location
+          uri: http://dispatch:8080
+          predicates:
+            - Path=/api/riders/{id}/location
+            - Method=POST
+        - id: rider-offers
+          uri: http://dispatch:8080
+          predicates:
+            - Path=/api/riders/{id}/offers
+            - Method=GET
+        - id: rider-offer-accept
+          uri: http://dispatch:8080
+          predicates:
+            - Path=/api/riders/{id}/offers/{offerId}/accept
+            - Method=POST
+        - id: payment-webhook
+          uri: http://payment:8080
+          predicates:
+            - Path=/api/payments/webhook
+            - Method=POST
+        - id: order-track
+          uri: http://tracking:8080
+          predicates:
+            - Path=/api/orders/{id}/track
+            - Method=GET
+        - id: support-ask
+          uri: http://ai-support:8080
+          predicates:
+            - Path=/api/support/ask
+            - Method=POST
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
