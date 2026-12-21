@@ -19,6 +19,12 @@ public class PublicPathFilter implements WebFilter, Ordered {
         String rawPath = exchange.getRequest().getURI().getRawPath();
         String normalizedPath = exchange.getRequest().getPath().pathWithinApplication().value();
 
+        // Allow internal health checks on the dedicated management port (8081) only
+        var localAddr = exchange.getRequest().getLocalAddress();
+        if (localAddr != null && localAddr.getPort() == 8081 && "/actuator/health".equals(normalizedPath)) {
+            return chain.filter(exchange);
+        }
+
         if (isBlockedPath(rawPath) || isBlockedPath(normalizedPath)) {
             exchange.getResponse().setStatusCode(HttpStatus.NOT_FOUND);
             return exchange.getResponse().setComplete();

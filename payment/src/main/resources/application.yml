@@ -5,6 +5,11 @@ server:
 spring:
   application:
     name: tomato-payment
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
 
 management:
   endpoints:

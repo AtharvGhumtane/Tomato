@@ -40,6 +40,10 @@ public class JwtAuthFilter implements WebFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         String path = exchange.getRequest().getPath().pathWithinApplication().value();
+        var localAddr = exchange.getRequest().getLocalAddress();
+        if (localAddr != null && localAddr.getPort() == 8081 && "/actuator/health".equals(path)) {
+            return chain.filter(exchange);
+        }
         if (PUBLIC_PATHS.stream().anyMatch(path::startsWith)) {
             return chain.filter(exchange);
         }

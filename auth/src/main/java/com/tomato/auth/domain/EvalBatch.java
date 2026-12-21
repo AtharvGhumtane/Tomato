@@ -1,6 +1,8 @@
 package com.tomato.auth.domain;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 
 @Entity
@@ -24,9 +26,11 @@ public class EvalBatch {
     @Column(nullable = false)
     private Status status;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false, columnDefinition = "jsonb")
     private String request;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "response_ids", columnDefinition = "jsonb")
     private String responseIds;
 

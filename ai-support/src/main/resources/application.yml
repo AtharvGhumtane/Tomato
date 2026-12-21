@@ -5,6 +5,10 @@ server:
 spring:
   application:
     name: tomato-ai-support
+  ai:
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY}
 
 management:
   endpoints:
