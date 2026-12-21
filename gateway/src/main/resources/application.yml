@@ -66,6 +66,10 @@ spring:
                 - Path=/api/support/ask
                 - Method=POST
 
+springdoc:
+  api-docs:
+    enabled: false
+
 management:
   server:
     port: 8081

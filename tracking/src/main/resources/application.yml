@@ -5,6 +5,9 @@ server:
 spring:
   application:
     name: tomato-tracking
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -15,6 +18,16 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        concurrency: 2
+        max-concurrency: 4
+
+tomato:
+  eta:
+    speed-kmh: ${ETA_SPEED_KMH:20}
+    road-factor: ${ETA_ROAD_FACTOR:1.4}
+    buffer-min: ${ETA_BUFFER_MIN:2}
 
 management:
   endpoints:
