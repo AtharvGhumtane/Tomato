@@ -27,7 +27,7 @@ public class OutboxPublisher {
         this.rabbitTemplate = rabbitTemplate;
     }
 
-    @Scheduled(fixedDelayString = "${OUTBOX_POLL_MS:1000}")
+    @Scheduled(fixedDelayString = "${OUTBOX_POLL_MS:250}")
     @Transactional
     public void publishPending() {
         List<OutboxEvent> due = outboxRepository.findDueForPublish();

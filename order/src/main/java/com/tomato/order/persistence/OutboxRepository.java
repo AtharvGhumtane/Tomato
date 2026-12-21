@@ -13,7 +13,7 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
             SELECT * FROM outbox
             WHERE published_at IS NULL AND next_attempt_at <= clock_timestamp()
             ORDER BY created_at ASC
-            LIMIT 25
+            LIMIT 100
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     List<OutboxEvent> findDueForPublish();

@@ -12,7 +12,7 @@ public class ExpiryWorker {
         this.dispatchService = dispatchService;
     }
 
-    @Scheduled(fixedDelayString = "${DISPATCH_EXPIRY_POLL_MS:1000}")
+    @Scheduled(fixedDelayString = "${DISPATCH_EXPIRY_POLL_MS:500}")
     public void expireOffers() {
         dispatchService.expireDueOffers();
     }

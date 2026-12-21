@@ -97,45 +97,39 @@ public class LocationService {
         }
     }
 
-    public List<String> findNearbyFreshRiders(double lat, double lng, Set<String> excludeRiderIds) {
+    public List<String> findNearbyFreshRidersByRadius(double lat, double lng, int radiusKm, Set<String> excludeRiderIds) {
         long cutoffMs = System.currentTimeMillis() - OFFLINE_MS;
-        int[] radiiKm = {1, 3, 5, 10};
-        for (int radiusKm : radiiKm) {
-            try {
-                GeoResults<RedisGeoCommands.GeoLocation<String>> results = redisTemplate.opsForGeo().radius(
-                        GEO_KEY,
-                        new Circle(new Point(lng, lat), new Distance(radiusKm, Metrics.KILOMETERS)),
-                        RedisGeoCommands.GeoRadiusCommandArgs.newGeoRadiusArgs()
-                                .includeDistance()
-                                .sortAscending()
-                                .limit(50));
-                if (results == null) {
-                    continue;
-                }
-                List<Map.Entry<String, Double>> candidates = new ArrayList<>();
-                for (GeoResult<RedisGeoCommands.GeoLocation<String>> r : results) {
-                    String riderId = r.getContent().getName();
-                    if (excludeRiderIds != null && excludeRiderIds.contains(riderId)) {
-                        continue;
-                    }
-                    Double lastSeen = redisTemplate.opsForZSet().score(LAST_SEEN_KEY, riderId);
-                    if (lastSeen == null || lastSeen.longValue() < cutoffMs) {
-                        continue; // Offline (>60s stale)
-                    }
-                    double dist = r.getDistance() != null ? r.getDistance().getValue() : 0.0;
-                    candidates.add(Map.entry(riderId, dist));
-                }
-                if (!candidates.isEmpty()) {
-                    candidates.sort(Comparator.<Map.Entry<String, Double>>comparingDouble(Map.Entry::getValue)
-                            .thenComparing(Map.Entry::getKey));
-                    return candidates.stream().map(Map.Entry::getKey).toList();
-                }
-            } catch (Exception e) {
-                log.warn("Redis GEO search failed at {}km: {}", radiusKm, e.getMessage());
+        try {
+            GeoResults<RedisGeoCommands.GeoLocation<String>> results = redisTemplate.opsForGeo().radius(
+                    GEO_KEY,
+                    new Circle(new Point(lng, lat), new Distance(radiusKm, Metrics.KILOMETERS)),
+                    RedisGeoCommands.GeoRadiusCommandArgs.newGeoRadiusArgs()
+                            .includeDistance()
+                            .sortAscending()
+                            .limit(500));
+            if (results == null) {
                 return List.of();
             }
+            List<Map.Entry<String, Double>> candidates = new ArrayList<>();
+            for (GeoResult<RedisGeoCommands.GeoLocation<String>> r : results) {
+                String riderId = r.getContent().getName();
+                if (excludeRiderIds != null && excludeRiderIds.contains(riderId)) {
+                    continue;
+                }
+                Double lastSeen = redisTemplate.opsForZSet().score(LAST_SEEN_KEY, riderId);
+                if (lastSeen == null || lastSeen.longValue() < cutoffMs) {
+                    continue; // Offline (>60s stale)
+                }
+                double dist = r.getDistance() != null ? r.getDistance().getValue() : 0.0;
+                candidates.add(Map.entry(riderId, dist));
+            }
+            candidates.sort(Comparator.<Map.Entry<String, Double>>comparingDouble(Map.Entry::getValue)
+                    .thenComparing(Map.Entry::getKey));
+            return candidates.stream().map(Map.Entry::getKey).toList();
+        } catch (Exception e) {
+            log.warn("Redis GEO search failed at {}km: {}", radiusKm, e.getMessage());
+            return List.of();
         }
-        return List.of();
     }
 
     @Scheduled(fixedDelayString = "${OFFLINE_REAPER_MS:10000}")

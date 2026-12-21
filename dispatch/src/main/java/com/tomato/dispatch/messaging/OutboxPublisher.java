@@ -27,7 +27,7 @@ public class OutboxPublisher {
         this.rabbitTemplate = rabbitTemplate;
     }
 
-    @Scheduled(fixedDelayString = "${OUTBOX_POLL_MS:1000}")
+    @Scheduled(fixedDelayString = "${OUTBOX_POLL_MS:250}")
     @Transactional
     public void publishPending() {
         List<Map<String, Object>> due = jdbc.queryForList("""
@@ -35,7 +35,7 @@ public class OutboxPublisher {
                 FROM outbox
                 WHERE published_at IS NULL AND next_attempt_at <= clock_timestamp()
                 ORDER BY created_at ASC
-                LIMIT 25
+                LIMIT 100
                 FOR UPDATE SKIP LOCKED
                 """);
         for (Map<String, Object> row : due) {

@@ -19,10 +19,12 @@ import java.util.regex.Pattern;
  * Phase 4 live load test through the Gateway:
  * - Seeds 100 riders (cap 2), 10 restaurants, 50 customers via POST /api/eval/actors
  * - Starts 100 riders pinging POST /api/riders/:id/location every 5 seconds
+ * - 10 riders (idx % 10 == 0) intentionally ignore offers so 30s expiry triggers live
+ * - 90 riders poll GET /api/riders/:id/offers, accept offers, and deliver after ~4s
  * - Creates 300 orders (with paid webhook + ACCEPT + READY) over ~120 seconds (2.5 orders/sec)
- * - Polls GET /api/riders/:id/offers and accepts offers concurrently; marks a subset PICKED_UP -> DELIVERED
+ * - Waits up to 45s post-burst so 30s expiries and remaining deliveries complete cleanly
  *
- * Run: java scripts/LoadTestPhase4.java
+ * Run: java scripts/LoadTestPhase4.java 300 120
  */
 public class LoadTestPhase4 {
 
@@ -56,17 +58,18 @@ public class LoadTestPhase4 {
         AtomicInteger ordersReady = new AtomicInteger();
         AtomicInteger ordersErr = new AtomicInteger();
         AtomicInteger offersAccepted = new AtomicInteger();
-        AtomicInteger offersAcceptConflict = new AtomicInteger();
+        AtomicInteger offersAcceptOther = new AtomicInteger();
         AtomicInteger deliveredCount = new AtomicInteger();
         AtomicInteger stopFlag = new AtomicInteger(0);
 
-        ScheduledExecutorService riderExec = Executors.newScheduledThreadPool(24);
+        ScheduledExecutorService riderExec = Executors.newScheduledThreadPool(32);
         ExecutorService orderExec = Executors.newFixedThreadPool(16);
 
-        // 100 riders ping every 5 seconds & poll/accept offers
+        // 100 riders ping every 5s; 10 riders (idx % 10 == 0) ignore offers to test 30s expiry live
         for (int i = 0; i < riders.size(); i++) {
             final int idx = i;
             final Actor r = riders.get(i);
+            final boolean ignoresOffers = (idx % 10 == 0);
             final double lat = 19.076 + (idx % 10) * 0.001;
             final double lng = 72.8777 + (idx / 10) * 0.001;
             riderExec.scheduleAtFixedRate(() -> {
@@ -79,6 +82,10 @@ public class LoadTestPhase4 {
                     if (pr.statusCode() == 200) pingsOk.incrementAndGet();
                     else pingsErr.incrementAndGet();
 
+                    if (ignoresOffers) {
+                        return; // Leave offers pending so 30s expiry worker triggers and reassigns
+                    }
+
                     HttpResponse<String> or = get("/api/riders/" + r.id() + "/offers", r.token());
                     if (or.statusCode() == 200) {
                         Matcher m = Pattern.compile("\"offer_id\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"order_id\"\\s*:\\s*\"([^\"]+)\"").matcher(or.body());
@@ -89,17 +96,18 @@ public class LoadTestPhase4 {
                                     "/api/riders/" + r.id() + "/offers/" + offerId + "/accept",
                                     "{}", r.token(), null, null);
                             if (ar.statusCode() == 200) {
-                                int n = offersAccepted.incrementAndGet();
-                                // Mark every 3rd accepted order PICKED_UP -> DELIVERED to exercise capacity release
-                                if (n % 3 == 0) {
-                                    HttpResponse<String> pu = postJson("/api/orders/" + orderId + "/status", "{\"status\":\"PICKED_UP\"}", r.token(), null, null);
-                                    if (pu.statusCode() == 200) {
-                                        HttpResponse<String> dl = postJson("/api/orders/" + orderId + "/status", "{\"status\":\"DELIVERED\"}", r.token(), null, null);
-                                        if (dl.statusCode() == 200) deliveredCount.incrementAndGet();
-                                    }
-                                }
+                                offersAccepted.incrementAndGet();
+                                riderExec.schedule(() -> {
+                                    try {
+                                        HttpResponse<String> pu = postJson("/api/orders/" + orderId + "/status", "{\"status\":\"PICKED_UP\"}", r.token(), null, null);
+                                        if (pu.statusCode() == 200) {
+                                            HttpResponse<String> dl = postJson("/api/orders/" + orderId + "/status", "{\"status\":\"DELIVERED\"}", r.token(), null, null);
+                                            if (dl.statusCode() == 200) deliveredCount.incrementAndGet();
+                                        }
+                                    } catch (Exception ignored) {}
+                                }, 3, TimeUnit.SECONDS);
                             } else {
-                                offersAcceptConflict.incrementAndGet();
+                                offersAcceptOther.incrementAndGet();
                             }
                         }
                     }
@@ -109,7 +117,6 @@ public class LoadTestPhase4 {
             }, (idx * 50L) % 5000L, 5000L, TimeUnit.MILLISECONDS);
         }
 
-        // Submit `orderCount` orders paced over `durationSeconds`
         long startMs = System.currentTimeMillis();
         long intervalMs = Math.max(10L, (durationSeconds * 1000L) / orderCount);
         List<Future<?>> futures = new ArrayList<>();
@@ -160,8 +167,13 @@ public class LoadTestPhase4 {
         }
 
         for (Future<?> f : futures) f.get(60, TimeUnit.SECONDS);
-        // Give riders one final poll cycle to accept remaining offers
-        Thread.sleep(6000);
+
+        // Wait up to 45s so any offers held by the 10 ignoring riders hit 30s expiry and get reassigned & delivered
+        long drainDeadline = System.currentTimeMillis() + 45_000L;
+        while (deliveredCount.get() < ordersReady.get() && System.currentTimeMillis() < drainDeadline) {
+            Thread.sleep(2000);
+        }
+
         stopFlag.set(1);
         riderExec.shutdownNow();
         orderExec.shutdownNow();
@@ -170,7 +182,7 @@ public class LoadTestPhase4 {
         System.out.printf("DONE in %ds%n", elapsedSec);
         System.out.printf("pings_ok=%d pings_err=%d%n", pingsOk.get(), pingsErr.get());
         System.out.printf("orders_created=%d orders_ready=%d orders_err=%d%n", ordersCreated.get(), ordersReady.get(), ordersErr.get());
-        System.out.printf("offers_accepted=%d offers_accept_other=%d delivered=%d%n", offersAccepted.get(), offersAcceptConflict.get(), deliveredCount.get());
+        System.out.printf("offers_accepted=%d offers_accept_other=%d delivered=%d%n", offersAccepted.get(), offersAcceptOther.get(), deliveredCount.get());
     }
 
     private static HttpResponse<String> postJson(String path, String body, String bearer, String idemKey, String sig) throws Exception {

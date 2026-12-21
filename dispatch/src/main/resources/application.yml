@@ -18,6 +18,11 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        concurrency: 4
+        max-concurrency: 8
+        prefetch: 10
 
 management:
   endpoints:

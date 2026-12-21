@@ -189,4 +189,23 @@ class DispatchRaceTest {
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM assignment WHERE order_id = ? AND status = 'ACTIVE'", Integer.class, orderId));
         assertEquals(0, jdbc.queryForObject("SELECT used_slots FROM rider WHERE id = 'r_cancel'", Integer.class));
     }
+
+    @Test
+    void findsAvailableRiderBeyondTop50AndAcrossExpandingRadius() {
+        // 60 closest riders within 1km are full (capacity=1, used_slots=1);
+        // 61st rider at ~2.2km (in 3km radius) has free capacity and MUST be offered.
+        for (int i = 0; i < 60; i++) {
+            String rid = String.format("full_%02d", i);
+            jdbc.update("INSERT INTO rider(id, capacity, used_slots, enabled) VALUES (?, 1, 1, TRUE)", rid);
+            locationService.recordLocation(rid, 19.076 + (i % 10) * 0.0002, 72.8777 + (i / 10) * 0.0002);
+        }
+        seedRider("far_free", 1, 19.096, 72.8777); // ~2.22km north -> 3km radius
+
+        String orderId = "order_expand_" + UUID.randomUUID();
+        dispatchService.recordOrderReady(UUID.randomUUID(), orderId, 1, 19.076, 72.8777);
+        String offerId = dispatchService.tryCreateOffer(orderId).orElseThrow();
+
+        String offeredRider = jdbc.queryForObject("SELECT rider_id FROM offer WHERE id = ?", String.class, offerId);
+        assertEquals("far_free", offeredRider);
+    }
 }

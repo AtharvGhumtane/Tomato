@@ -89,47 +89,78 @@ public class DispatchService {
         long observedVersion = (Long) snapshot.get("version");
         int round = (Integer) snapshot.get("round");
 
-        Set<String> alreadyOffered = new HashSet<>(jdbc.queryForList(
+        Set<String> checked = new HashSet<>(jdbc.queryForList(
                 "SELECT rider_id FROM offer WHERE order_id = ? AND round = ?",
                 String.class, orderId, round));
 
-        // Redis lookup OUTSIDE DB lock
-        List<String> candidates = locationService.findNearbyFreshRiders(lat, lng, alreadyOffered);
+        // Expand across 1, 3, 5, 10 km outside DB locks; pre-filter riders with free DB slots to avoid wasted tx
+        int[] radiiKm = {1, 3, 5, 10};
+        for (int radiusKm : radiiKm) {
+            List<String> geoCandidates = locationService.findNearbyFreshRidersByRadius(lat, lng, radiusKm, checked);
+            if (geoCandidates.isEmpty()) {
+                continue;
+            }
+            checked.addAll(geoCandidates);
 
-        for (String riderId : candidates) {
-            try {
-                Optional<String> offerId = createOfferTx(orderId, riderId, observedVersion, round);
-                if (offerId.isPresent()) {
-                    return offerId;
+            Set<String> eligibleSet = findEligibleRiderIds(geoCandidates);
+
+            for (String riderId : geoCandidates) {
+                if (!eligibleSet.contains(riderId)) {
+                    continue;
                 }
-            } catch (Exception e) {
-                // Another worker won or rider hit capacity; try next candidate or exit cleanly
-                log.debug("Offer attempt failed for order={} rider={}: {}", orderId, riderId, e.getMessage());
-                String currentStatus = jdbc.queryForObject(
-                        "SELECT status FROM dispatch_job WHERE order_id = ?", String.class, orderId);
-                if (!"SEARCHING".equals(currentStatus)) {
-                    return Optional.empty();
+                try {
+                    Optional<String> offerId = createOfferTx(orderId, riderId, observedVersion, round);
+                    if (offerId.isPresent()) {
+                        return offerId;
+                    }
+                } catch (Exception e) {
+                    log.debug("Offer attempt failed for order={} rider={}: {}", orderId, riderId, e.getMessage());
+                    String currentStatus = jdbc.queryForObject(
+                            "SELECT status FROM dispatch_job WHERE order_id = ?", String.class, orderId);
+                    if (!"SEARCHING".equals(currentStatus)) {
+                        return Optional.empty();
+                    }
                 }
             }
         }
 
-        // No eligible rider offered: schedule retry and bump round if candidates were exhausted
+        // No eligible rider offered across all radii: schedule bounded retry and increment round
         tx.executeWithoutResult(status -> {
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT status FROM dispatch_job WHERE order_id = ? FOR UPDATE", orderId);
+                    "SELECT status, search_round FROM dispatch_job WHERE order_id = ? FOR UPDATE", orderId);
             if (!rows.isEmpty() && "SEARCHING".equals(rows.get(0).get("status"))) {
+                int currentRound = ((Number) rows.get(0).get("search_round")).intValue();
+                long backoffSec = Math.min(30L, 2L + currentRound * 2L);
                 jdbc.update("""
                         UPDATE dispatch_job
                         SET search_round = search_round + 1,
-                            next_attempt_at = clock_timestamp() + interval '5 seconds',
+                            next_attempt_at = clock_timestamp() + (? || ' seconds')::interval,
                             lease_until = NULL,
                             lease_owner = NULL,
                             updated_at = clock_timestamp()
                         WHERE order_id = ?
-                        """, orderId);
+                        """, String.valueOf(backoffSec), orderId);
             }
         });
         return Optional.empty();
+    }
+
+    private Set<String> findEligibleRiderIds(List<String> candidateIds) {
+        if (candidateIds.isEmpty()) {
+            return Set.of();
+        }
+        return jdbc.query(con -> {
+            var ps = con.prepareStatement(
+                    "SELECT id FROM rider WHERE id = ANY (?) AND enabled = TRUE AND used_slots < capacity");
+            ps.setArray(1, con.createArrayOf("text", candidateIds.toArray(String[]::new)));
+            return ps;
+        }, rs -> {
+            Set<String> set = new HashSet<>();
+            while (rs.next()) {
+                set.add(rs.getString(1));
+            }
+            return set;
+        });
     }
 
     private Optional<String> createOfferTx(String orderId, String riderId, long observedVersion, int round) {
