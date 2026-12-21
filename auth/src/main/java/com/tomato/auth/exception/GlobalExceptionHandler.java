@@ -1,0 +1,40 @@
+package com.tomato.auth.exception;
+
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Map;
+import java.util.UUID;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> handleStatus(ResponseStatusException ex, HttpServletRequest req) {
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+        return ResponseEntity.status(status).body(errorBody(status.name(), ex.getReason(), req));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex, HttpServletRequest req) {
+        return ResponseEntity.badRequest().body(errorBody("INVALID_REQUEST", "Validation failed", req));
+    }
+
+    private Map<String, Object> errorBody(String code, String message, HttpServletRequest req) {
+        String requestId = req.getHeader("X-Request-Id");
+        if (requestId == null || requestId.isBlank()) {
+            requestId = "req_" + UUID.randomUUID();
+        }
+        return Map.of("error", Map.of(
+                "code", code,
+                "message", message != null ? message : code,
+                "requestId", requestId,
+                "details", Map.of()
+        ));
+    }
+}
