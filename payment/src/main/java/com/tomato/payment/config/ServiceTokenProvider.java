@@ -1,0 +1,54 @@
+package com.tomato.payment.config;
+
+import io.jsonwebtoken.Jwts;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyFactory;
+import java.security.PrivateKey;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Date;
+
+@Component
+public class ServiceTokenProvider {
+
+    private final PrivateKey servicePrivateKey;
+
+    public ServiceTokenProvider(
+            @Value("${SERVICE_JWT_PRIVATE_KEY_PATH:/run/secrets/service_jwt_private.pem}") String keyPath) {
+        this.servicePrivateKey = loadPrivateKey(keyPath);
+    }
+
+    public String issueServiceToken(String scope) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .issuer("tomato-payment")
+                .subject("payment")
+                .audience().add("tomato-internal").and()
+                .claim("scope", scope)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(60)))
+                .signWith(servicePrivateKey, Jwts.SIG.RS256)
+                .compact();
+    }
+
+    private PrivateKey loadPrivateKey(String pathStr) {
+        try {
+            Path path = Path.of(pathStr);
+            if (!Files.exists(path)) {
+                return Jwts.SIG.RS256.keyPair().build().getPrivate();
+            }
+            String pem = Files.readString(path)
+                    .replace("-----BEGIN PRIVATE KEY-----", "")
+                    .replace("-----END PRIVATE KEY-----", "")
+                    .replaceAll("\\s+", "");
+            return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)));
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to load RSA private key from " + pathStr, e);
+        }
+    }
+}

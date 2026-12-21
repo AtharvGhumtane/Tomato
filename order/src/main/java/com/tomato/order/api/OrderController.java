@@ -1,0 +1,57 @@
+package com.tomato.order.api;
+
+import com.tomato.order.application.OrderService;
+import com.tomato.order.application.StatusTransitionService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/orders")
+public class OrderController {
+
+    private final OrderService orderService;
+    private final StatusTransitionService statusTransitionService;
+
+    public OrderController(OrderService orderService, StatusTransitionService statusTransitionService) {
+        this.orderService = orderService;
+        this.statusTransitionService = statusTransitionService;
+    }
+
+    public record StatusRequest(@NotBlank String status, String reason) {}
+
+    @PostMapping
+    public ResponseEntity<OrderService.OrderSummaryResponse> createOrder(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "X-Request-Id", required = false) String requestId,
+            @Valid @RequestBody OrderService.CreateOrderRequest req,
+            HttpServletRequest httpReq) {
+        String actorId = (String) httpReq.getAttribute("actorId");
+        String actorRole = (String) httpReq.getAttribute("actorRole");
+        OrderService.OrderSummaryResponse resp = orderService.createOrder(actorId, actorRole, idempotencyKey, req, requestId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(resp);
+    }
+
+    @GetMapping("/{id}")
+    public OrderService.OrderDetailResponse getOrder(
+            @PathVariable String id,
+            HttpServletRequest httpReq) {
+        String actorId = (String) httpReq.getAttribute("actorId");
+        String actorRole = (String) httpReq.getAttribute("actorRole");
+        return orderService.getOrder(id, actorId, actorRole);
+    }
+
+    @PostMapping("/{id}/status")
+    public OrderService.OrderSummaryResponse updateStatus(
+            @PathVariable String id,
+            @RequestHeader(value = "X-Request-Id", required = false) String requestId,
+            @Valid @RequestBody StatusRequest req,
+            HttpServletRequest httpReq) {
+        String actorId = (String) httpReq.getAttribute("actorId");
+        String actorRole = (String) httpReq.getAttribute("actorRole");
+        return statusTransitionService.transition(id, req.status(), req.reason(), actorId, actorRole, requestId);
+    }
+}

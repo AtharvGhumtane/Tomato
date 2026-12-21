@@ -97,6 +97,7 @@ services:
       JWT_USER_PRIVATE_KEY_PATH: ${JWT_USER_PRIVATE_KEY_PATH:-/run/secrets/user_jwt_private.pem}
       JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
       SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       EVAL_ENABLED: ${EVAL_ENABLED:-false}
     volumes:
       - ./secrets:/run/secrets:ro
@@ -197,7 +198,7 @@ services:
       RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
       RABBITMQ_USER: ${RABBITMQ_USER:-tomato_mq}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
-      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-change_me_webhook_secret}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
       SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
       SERVICE_JWT_PUBLIC_KEY_PATH: ${SERVICE_JWT_PUBLIC_KEY_PATH:-/run/secrets/service_jwt_public.pem}
     volumes:

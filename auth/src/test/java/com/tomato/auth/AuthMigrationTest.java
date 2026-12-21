@@ -38,13 +38,19 @@ class AuthMigrationTest {
         Integer historyCount = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE success = true", Integer.class);
         assertNotNull(historyCount);
-        assertTrue(historyCount >= 2, "Expected at least 2 Flyway migrations");
+        assertTrue(historyCount >= 3, "Expected at least 3 Flyway migrations");
 
         var demo = identityRepository.findByLogin("demo-customer");
         assertTrue(demo.isPresent(),
                 "Expected demo-customer to be seeded by V2__seed_demo_users.sql");
-        assertTrue(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
-                        .matches("demo1234", demo.get().getPasswordHash()),
+        var encoder = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
+        assertTrue(encoder.matches("demo1234", demo.get().getPasswordHash()),
                 "Expected seeded demo-customer password hash to match 'demo1234'");
+
+        var admin = identityRepository.findByLogin("demo-admin");
+        assertTrue(admin.isPresent(), "Expected admin_demo row to exist");
+        assertFalse(admin.get().isEnabled(), "Expected admin_demo to be disabled when ADMIN_PASSWORD is not set");
+        assertTrue(admin.get().getPasswordHash() == null || !encoder.matches("demo1234", admin.get().getPasswordHash()),
+                "admin_demo must NOT accept demo1234");
     }
 }

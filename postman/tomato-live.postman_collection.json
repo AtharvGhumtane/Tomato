@@ -5,48 +5,140 @@
   },
   "variable": [
     { "key": "baseUrl", "value": "http://localhost:8080" },
-    { "key": "token", "value": "" }
+    { "key": "customerToken", "value": "" },
+    { "key": "restaurantToken", "value": "" },
+    { "key": "orderId", "value": "" },
+    { "key": "webhookSecret", "value": "change_me_webhook_secret" },
+    { "key": "webhookEventId", "value": "evt_postman_1" },
+    { "key": "webhookSignature", "value": "" }
   ],
   "item": [
     {
-      "name": "Docs Placeholder",
-      "request": {
-        "method": "GET",
-        "url": "{{baseUrl}}/docs"
-      }
-    },
-    {
-      "name": "Auth Login (Demo Customer)",
+      "name": "1. Login Demo Customer",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.token) pm.collectionVariables.set('customerToken', json.token);"
+            ]
+          }
+        }
+      ],
       "request": {
         "method": "POST",
         "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": {
-          "mode": "raw",
-          "raw": "{\"login\":\"demo-customer\",\"password\":\"demo1234\"}"
-        },
+        "body": { "mode": "raw", "raw": "{\"login\":\"demo-customer\",\"password\":\"demo1234\"}" },
         "url": "{{baseUrl}}/api/auth/login"
       }
     },
     {
-      "name": "Eval Provision Actors",
+      "name": "2. Login Demo Restaurant",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.token) pm.collectionVariables.set('restaurantToken', json.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"login\":\"demo-restaurant\",\"password\":\"demo1234\"}" },
+        "url": "{{baseUrl}}/api/auth/login"
+      }
+    },
+    {
+      "name": "3. Create Order (Idempotent)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.id) pm.collectionVariables.set('orderId', json.id);"
+            ]
+          }
+        }
+      ],
       "request": {
         "method": "POST",
         "header": [
           { "key": "Content-Type", "value": "application/json" },
-          { "key": "Idempotency-Key", "value": "eval-batch-1" }
+          { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+          { "key": "Idempotency-Key", "value": "postman-order-1" }
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\"riders\":5,\"restaurants\":2,\"customers\":5,\"near\":{\"lat\":19.076,\"lng\":72.8777},\"rider_capacity\":2}"
+          "raw": "{\"restaurant_id\":\"restaurant_demo\",\"items\":[{\"name\":\"Tomato meal\",\"quantity\":2,\"unit_price\":250}],\"delivery_address\":{\"lat\":19.08,\"lng\":72.88}}"
         },
-        "url": "{{baseUrl}}/api/eval/actors"
+        "url": "{{baseUrl}}/api/orders"
       }
     },
     {
-      "name": "Security: Blocked Internal Path",
+      "name": "4. Payment Webhook (Signed HMAC-SHA256)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "const t = Math.floor(Date.now() / 1000).toString();",
+              "const orderId = pm.collectionVariables.get('orderId');",
+              "const eventId = pm.collectionVariables.get('webhookEventId');",
+              "const secret = pm.collectionVariables.get('webhookSecret');",
+              "const body = JSON.stringify({ id: eventId, type: 'payment.succeeded', data: { order_id: orderId, amount: 500 } });",
+              "pm.request.body.raw = body;",
+              "const sig = CryptoJS.HmacSHA256(t + '.' + body, secret).toString(CryptoJS.enc.Hex);",
+              "pm.collectionVariables.set('webhookSignature', 't=' + t + ',v1=' + sig);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Signature", "value": "{{webhookSignature}}" }
+        ],
+        "body": { "mode": "raw", "raw": "" },
+        "url": "{{baseUrl}}/api/payments/webhook"
+      }
+    },
+    {
+      "name": "5. Accept Order (PLACED -> ACCEPTED)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{restaurantToken}}" }
+        ],
+        "body": { "mode": "raw", "raw": "{\"status\":\"ACCEPTED\",\"reason\":\"Payment verified\"}" },
+        "url": "{{baseUrl}}/api/orders/{{orderId}}/status"
+      }
+    },
+    {
+      "name": "6. Ready Order (ACCEPTED -> READY)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{restaurantToken}}" }
+        ],
+        "body": { "mode": "raw", "raw": "{\"status\":\"READY\",\"reason\":\"Packed and ready\"}" },
+        "url": "{{baseUrl}}/api/orders/{{orderId}}/status"
+      }
+    },
+    {
+      "name": "7. Get Order",
       "request": {
         "method": "GET",
-        "url": "{{baseUrl}}/internal/restaurants"
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/api/orders/{{orderId}}"
       }
     }
   ]
