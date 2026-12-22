@@ -3,11 +3,9 @@ package com.tomato.auth.application;
 import com.tomato.auth.api.EvalActorController.*;
 import com.tomato.auth.domain.EvalActor;
 import com.tomato.auth.domain.EvalBatch;
-import com.tomato.auth.domain.Identity;
 import com.tomato.auth.domain.Role;
 import com.tomato.auth.persistence.EvalActorRepository;
 import com.tomato.auth.persistence.EvalBatchRepository;
-import com.tomato.auth.persistence.IdentityRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -21,11 +19,16 @@ import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 @Service
 public class EvalProvisioningService {
 
-    private final IdentityRepository identityRepository;
+    private static final int PROVISIONING_THREADS = 8; // Below the 10-connection pools of every service involved
+
     private final EvalBatchRepository batchRepository;
     private final EvalActorRepository actorRepository;
     private final TokenService tokenService;
@@ -34,13 +37,11 @@ public class EvalProvisioningService {
     private final TransactionTemplate transactionTemplate;
 
     public EvalProvisioningService(
-            IdentityRepository identityRepository,
             EvalBatchRepository batchRepository,
             EvalActorRepository actorRepository,
             TokenService tokenService,
             JdbcTemplate jdbcTemplate,
             PlatformTransactionManager transactionManager) {
-        this.identityRepository = identityRepository;
         this.batchRepository = batchRepository;
         this.actorRepository = actorRepository;
         this.tokenService = tokenService;
@@ -67,27 +68,21 @@ public class EvalProvisioningService {
             List<SimpleActor> restaurantResponses = new ArrayList<>();
             List<SimpleActor> customerResponses = new ArrayList<>();
 
-            for (EvalActor actor : actors) {
-                Role role = Role.valueOf(actor.getRole());
-                double latOffset = (actor.getOrdinal() % 10) * 0.001;
-                double lngOffset = (actor.getOrdinal() / 10) * 0.001;
-                double lat = clampLat(req.near().lat() + latOffset);
-                double lng = clampLng(req.near().lng() + lngOffset);
+            List<Future<String>> tokens = new ArrayList<>();
+            try (ExecutorService pool = Executors.newFixedThreadPool(PROVISIONING_THREADS)) {
+                for (EvalActor actor : actors) {
+                    tokens.add(pool.submit(() -> provisionActor(actor, serviceToken, req)));
+                }
+            } // Waits for every actor, so a retry with the same key resumes from what succeeded
 
-                if (role == Role.RESTAURANT) {
-                    if (!actor.isProvisioned()) {
-                        callOrderProvision(serviceToken, actor.getIdentityId(), "Eval Restaurant " + actor.getOrdinal(), lat, lng);
-                        markProvisioned(actor);
-                    }
-                    restaurantResponses.add(new SimpleActor(actor.getIdentityId(), tokenService.issueUserToken(actor.getIdentityId(), Role.RESTAURANT)));
-                } else if (role == Role.RIDER) {
-                    if (!actor.isProvisioned()) {
-                        callDispatchProvision(serviceToken, actor.getIdentityId(), req.rider_capacity(), lat, lng);
-                        markProvisioned(actor);
-                    }
-                    riderResponses.add(new RiderActor(actor.getIdentityId(), tokenService.issueUserToken(actor.getIdentityId(), Role.RIDER), req.rider_capacity()));
-                } else if (role == Role.CUSTOMER) {
-                    customerResponses.add(new SimpleActor(actor.getIdentityId(), tokenService.issueUserToken(actor.getIdentityId(), Role.CUSTOMER)));
+            for (int i = 0; i < actors.size(); i++) {
+                String id = actors.get(i).getIdentityId();
+                String token = resultOf(tokens.get(i));
+                switch (Role.valueOf(actors.get(i).getRole())) {
+                    case RIDER -> riderResponses.add(new RiderActor(id, token, req.rider_capacity()));
+                    case RESTAURANT -> restaurantResponses.add(new SimpleActor(id, token));
+                    case CUSTOMER -> customerResponses.add(new SimpleActor(id, token));
+                    default -> throw new IllegalStateException("Unexpected evaluation role");
                 }
             }
 
@@ -104,23 +99,40 @@ public class EvalProvisioningService {
         }
     }
 
-    private void verifyProvisionedActors(String batchId, EvalActorsRequest req) {
-        List<EvalActor> actors = actorRepository.findByBatchIdOrderByRoleAscOrdinalAsc(batchId);
-        if (actors.size() != req.riders() + req.restaurants() + req.customers()) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Evaluation actor batch is incomplete");
-        }
-        Map<Role, Long> counts = new EnumMap<>(Role.class);
-        for (EvalActor actor : actors) {
-            Role role = Role.valueOf(actor.getRole());
-            counts.merge(role, 1L, Long::sum);
-            if (!actor.isProvisioned() || !identityRepository.existsById(actor.getIdentityId())) {
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "An evaluation actor is not provisioned");
+    private String provisionActor(EvalActor actor, String serviceToken, EvalActorsRequest req) {
+        String id = actor.getIdentityId();
+        Role role = Role.valueOf(actor.getRole());
+        if (!actor.isProvisioned()) {
+            double lat = clampLat(req.near().lat() + (actor.getOrdinal() % 10) * 0.001);
+            double lng = clampLng(req.near().lng() + (actor.getOrdinal() / 10) * 0.001);
+            if (role == Role.RESTAURANT) {
+                callOrderProvision(serviceToken, id, "Eval Restaurant " + actor.getOrdinal(), lat, lng);
+            } else if (role == Role.RIDER) {
+                callDispatchProvision(serviceToken, id, req.rider_capacity(), lat, lng);
             }
+            jdbcTemplate.update("UPDATE eval_actor SET provisioned = TRUE WHERE identity_id = ?", id);
         }
-        if (counts.getOrDefault(Role.RIDER, 0L) != req.riders()
-                || counts.getOrDefault(Role.RESTAURANT, 0L) != req.restaurants()
-                || counts.getOrDefault(Role.CUSTOMER, 0L) != req.customers()) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Evaluation actor batch does not match the request");
+        return tokenService.issueUserToken(id, role);
+    }
+
+    private static String resultOf(Future<String> future) {
+        try {
+            return future.get();
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof RuntimeException cause ? cause : new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while provisioning evaluation actors", e);
+        }
+    }
+
+    private void verifyProvisionedActors(String batchId, EvalActorsRequest req) {
+        Integer ready = jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM eval_actor a JOIN identity i ON i.id = a.identity_id
+                WHERE a.batch_id = ? AND a.provisioned
+                """, Integer.class, batchId);
+        if (ready == null || ready != req.riders() + req.restaurants() + req.customers()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Evaluation actor batch is incomplete");
         }
     }
 
@@ -152,7 +164,7 @@ public class EvalProvisioningService {
                     "{\"riders\":%d,\"restaurants\":%d,\"customers\":%d,\"rider_capacity\":%d,\"near\":{\"lat\":%s,\"lng\":%s}}",
                     req.riders(), req.restaurants(), req.customers(), req.rider_capacity(),
                     Double.toString(req.near().lat()), Double.toString(req.near().lng()));
-            EvalBatch batch = batchRepository.save(new EvalBatch(batchId, key, requestHash, EvalBatch.Status.RUNNING, reqJson));
+            EvalBatch batch = batchRepository.saveAndFlush(new EvalBatch(batchId, key, requestHash, EvalBatch.Status.RUNNING, reqJson));
 
             createActorsForRole(batchId, Role.RIDER, req.riders(), false);
             createActorsForRole(batchId, Role.RESTAURANT, req.restaurants(), false);
@@ -162,18 +174,16 @@ public class EvalProvisioningService {
     }
 
     private void createActorsForRole(String batchId, Role role, int count, boolean preProvisioned) {
+        List<Object[]> identities = new ArrayList<>();
+        List<Object[]> actors = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
-            String id = role.name().toLowerCase() + "_" + UUID.randomUUID();
-            identityRepository.save(new Identity(id, role, null, null, true));
-            actorRepository.save(new EvalActor(batchId, role.name(), i, id, preProvisioned));
+            String id = role.name().toLowerCase(Locale.ROOT) + "_" + UUID.randomUUID();
+            identities.add(new Object[]{id, role.name()});
+            actors.add(new Object[]{batchId, i, id, role.name(), preProvisioned});
         }
-    }
-
-    private void markProvisioned(EvalActor actor) {
-        transactionTemplate.executeWithoutResult(status -> {
-            actor.setProvisioned(true);
-            actorRepository.save(actor);
-        });
+        jdbcTemplate.batchUpdate("INSERT INTO identity(id, role, enabled) VALUES (?, ?, TRUE)", identities);
+        jdbcTemplate.batchUpdate(
+                "INSERT INTO eval_actor(batch_id, ordinal, identity_id, role, provisioned) VALUES (?, ?, ?, ?, ?)", actors);
     }
 
     private void setBatchStatus(String batchId, EvalBatch.Status status) {

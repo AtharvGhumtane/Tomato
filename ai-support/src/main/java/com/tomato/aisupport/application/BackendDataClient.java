@@ -41,6 +41,21 @@ public class BackendDataClient {
         }
     }
 
+    /** The customer's most relevant order, or null when there is none or it cannot be looked up. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> fetchLatestOrderContext(String userAuthHeader) {
+        try {
+            return restClient.get()
+                    .uri("http://order:8080/internal/orders/latest/context")
+                    .header("Authorization", "Bearer " + serviceTokenProvider.issueServiceToken("order:read"))
+                    .header("X-User-Authorization", userAuthHeader)
+                    .retrieve()
+                    .body(Map.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     @SuppressWarnings("unchecked")
     public Map<String, Object> fetchTracking(String orderId, String userAuthHeader) {
         try {

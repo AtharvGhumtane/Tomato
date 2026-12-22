@@ -58,17 +58,19 @@ public class TrackingEventConsumer {
                 String status = data.path("status").asText();
                 String customerId = data.hasNonNull("customerId") ? data.path("customerId").asText() : null;
                 String riderId = data.hasNonNull("riderId") ? data.path("riderId").asText() : null;
+                JsonNode pickup = data.path("pickup");
                 JsonNode dropoff = data.path("dropoff");
-                Double dropLat = dropoff.hasNonNull("lat") ? dropoff.path("lat").asDouble() : null;
-                Double dropLng = dropoff.hasNonNull("lng") ? dropoff.path("lng").asDouble() : null;
                 if (orderId.isBlank() || status.isBlank()) {
                     throw new IllegalArgumentException("Order event is missing orderId or status");
                 }
                 jdbc.update("""
-                        INSERT INTO tracking_order(order_id, customer_id, status, order_version, rider_id, dropoff_lat, dropoff_lng, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, clock_timestamp())
+                        INSERT INTO tracking_order(order_id, customer_id, status, order_version, rider_id,
+                                                   pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp())
                         ON CONFLICT (order_id) DO UPDATE SET
                             customer_id = COALESCE(tracking_order.customer_id, EXCLUDED.customer_id),
+                            pickup_lat = COALESCE(tracking_order.pickup_lat, EXCLUDED.pickup_lat),
+                            pickup_lng = COALESCE(tracking_order.pickup_lng, EXCLUDED.pickup_lng),
                             dropoff_lat = COALESCE(tracking_order.dropoff_lat, EXCLUDED.dropoff_lat),
                             dropoff_lng = COALESCE(tracking_order.dropoff_lng, EXCLUDED.dropoff_lng),
                             rider_id = COALESCE(EXCLUDED.rider_id, tracking_order.rider_id),
@@ -76,7 +78,9 @@ public class TrackingEventConsumer {
                                           THEN EXCLUDED.status ELSE tracking_order.status END,
                             order_version = GREATEST(tracking_order.order_version, EXCLUDED.order_version),
                             updated_at = clock_timestamp()
-                        """, orderId, customerId, status, orderVersion, riderId, dropLat, dropLng);
+                        """, orderId, customerId, status, orderVersion, riderId,
+                        coordinate(pickup, "lat"), coordinate(pickup, "lng"),
+                        coordinate(dropoff, "lat"), coordinate(dropoff, "lng"));
             } else if ("dispatch.rider.assigned".equals(type)) {
                 // Riders are only assigned to READY orders; version 0 lets any order event replace this status.
                 jdbc.update("""
@@ -112,5 +116,9 @@ public class TrackingEventConsumer {
             log.warn("Failed processing tracking event: {}", e.getMessage());
             throw new IllegalStateException("Tracking consumer failed", e);
         }
+    }
+
+    private static Double coordinate(JsonNode point, String axis) {
+        return point.hasNonNull(axis) ? point.path(axis).asDouble() : null;
     }
 }

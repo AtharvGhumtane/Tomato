@@ -5,6 +5,10 @@ server:
 spring:
   application:
     name: tomato-dispatch
+  task:
+    scheduling:
+      pool:
+        size: 4 # offer expiry, search, outbox and offline reaper must not block each other
   flyway:
     enabled: true
     locations: classpath:db/migration

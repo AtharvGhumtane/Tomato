@@ -22,7 +22,10 @@ import java.util.regex.Pattern;
  * - 200 orders with distinct Idempotency-Keys, signed HMAC-SHA256 webhooks, concurrent ACCEPT/READY
  * - Rider polling, offer acceptance (with 5% ignoring riders for 30s expiry), PICKED_UP -> DELIVERED, and 10% cancellations
  *
- * Run: java scripts/Simulator.java
+ * Exits with status 1 if an order is assigned twice, a rider exceeds capacity, a request fails, or a ready
+ * order is not delivered.
+ *
+ * Run: java scripts/Simulator.java [orders] [seconds], for example 300 120
  */
 public class Simulator {
 
@@ -30,6 +33,8 @@ public class Simulator {
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .build();
+
+    private static final int RIDER_CAPACITY = 2;
 
     record Actor(String id, String token) {}
 
@@ -61,6 +66,10 @@ public class Simulator {
         AtomicInteger delivered = new AtomicInteger();
         AtomicInteger requestErrors = new AtomicInteger();
         AtomicInteger stopFlag = new AtomicInteger(0);
+        Set<String> ownOrders = ConcurrentHashMap.newKeySet(); // Riders may also be offered orders left by earlier runs
+        Map<String, String> riderByOrder = new ConcurrentHashMap<>();
+        Map<String, AtomicInteger> activeByRider = new ConcurrentHashMap<>();
+        Queue<String> violations = new ConcurrentLinkedQueue<>();
         List<Long> orderLatenciesMs = Collections.synchronizedList(new ArrayList<>());
 
         ScheduledExecutorService riderExec = Executors.newScheduledThreadPool(32);
@@ -102,14 +111,27 @@ public class Simulator {
                                     "{}", r.token(), null, null);
                             if (ar.statusCode() == 200) {
                                 offersAccepted.incrementAndGet();
+                                String previous = riderByOrder.putIfAbsent(orderId, r.id());
+                                if (previous != null && !previous.equals(r.id())) {
+                                    violations.add("Order " + orderId + " assigned to both " + previous + " and " + r.id());
+                                }
+                                int active = activeByRider.computeIfAbsent(r.id(), k -> new AtomicInteger()).incrementAndGet();
+                                if (active > RIDER_CAPACITY) {
+                                    violations.add("Rider " + r.id() + " holds " + active + " orders");
+                                }
                                 riderExec.schedule(() -> {
                                     try {
                                         HttpResponse<String> pu = postJson("/api/orders/" + orderId + "/status", "{\"status\":\"PICKED_UP\"}", r.token(), null, null);
                                         if (pu.statusCode() == 200) {
+                                            // Count down before the request: this count never exceeds the real one,
+                                            // so a reported violation is always genuine.
+                                            activeByRider.get(r.id()).decrementAndGet();
                                             HttpResponse<String> dl = postJson("/api/orders/" + orderId + "/status", "{\"status\":\"DELIVERED\"}", r.token(), null, null);
-                                            if (dl.statusCode() == 200) delivered.incrementAndGet();
+                                            if (dl.statusCode() == 200 && ownOrders.contains(orderId)) delivered.incrementAndGet();
                                         }
-                                    } catch (Exception ignored) {}
+                                    } catch (Exception e) {
+                                        requestErrors.incrementAndGet();
+                                    }
                                 }, 2, TimeUnit.SECONDS);
                             }
                         }
@@ -148,6 +170,7 @@ public class Simulator {
                     ordersCreated.incrementAndGet();
                     orderLatenciesMs.add(System.currentTimeMillis() - t0);
                     String orderId = extractField(cr.body(), "id");
+                    ownOrders.add(orderId);
 
                     // Signed webhook
                     String t = String.valueOf(Instant.now().getEpochSecond());
@@ -186,9 +209,20 @@ public class Simulator {
 
         for (Future<?> f : futures) f.get(60, TimeUnit.SECONDS);
 
-        long deadline = System.currentTimeMillis() + 40_000L;
+        long deadline = System.currentTimeMillis() + 90_000L; // Allows two 30s offer expiries in a row
         while (delivered.get() < ordersReady.get() && System.currentTimeMillis() < deadline) {
             Thread.sleep(2000);
+        }
+
+        // The Order service must agree with what each rider was told.
+        for (Actor r : riders) {
+            for (Map.Entry<String, String> e : riderByOrder.entrySet()) {
+                if (!e.getValue().equals(r.id())) continue;
+                HttpResponse<String> o = get("/api/orders/" + e.getKey(), r.token());
+                if (o.statusCode() != 200 || !r.id().equals(extractField(o.body(), "assigned_rider_id"))) {
+                    violations.add("Order " + e.getKey() + " does not show rider " + r.id() + ": HTTP " + o.statusCode());
+                }
+            }
         }
 
         stopFlag.set(1);
@@ -208,6 +242,12 @@ public class Simulator {
         System.out.printf("offers_accepted=%d delivered=%d request_errors=%d%n",
                 offersAccepted.get(), delivered.get(), requestErrors.get());
         System.out.printf("create_order_latency_ms: p50=%d p95=%d max=%d%n", p50, p95, max);
+        violations.forEach(v -> System.out.println("VIOLATION: " + v));
+        boolean passed = violations.isEmpty() && requestErrors.get() == 0 && pingsErr.get() == 0
+                && ordersCreated.get() == totalOrders && delivered.get() == ordersReady.get();
+        System.out.printf("RESULT: %s (assignment/capacity violations=%d, undelivered=%d)%n",
+                passed ? "PASS" : "FAIL", violations.size(), ordersReady.get() - delivered.get());
+        System.exit(passed ? 0 : 1);
     }
 
     private static long percentile(List<Long> sorted, double p) {

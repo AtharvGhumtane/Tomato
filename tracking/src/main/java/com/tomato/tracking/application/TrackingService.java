@@ -77,9 +77,8 @@ public class TrackingService {
         }
 
         String status = String.valueOf(ctx.get("status"));
+        Map<String, Object> pickup = (Map<String, Object>) ctx.get("pickup");
         Map<String, Object> dropoff = (Map<String, Object>) ctx.get("dropoff");
-        double dropLat = dropoff != null ? ((Number) dropoff.get("lat")).doubleValue() : 0.0;
-        double dropLng = dropoff != null ? ((Number) dropoff.get("lng")).doubleValue() : 0.0;
         String customerId = String.valueOf(ctx.get("customer_id"));
         long version = ctx.get("version") instanceof Number n ? n.longValue() : 1L;
         String riderId = ctx.get("assigned_rider_id") != null ? String.valueOf(ctx.get("assigned_rider_id")) : "";
@@ -98,24 +97,33 @@ public class TrackingService {
 
         // Upsert tracking projection
         jdbc.update("""
-                INSERT INTO tracking_order(order_id, customer_id, status, order_version, rider_id, dropoff_lat, dropoff_lng, updated_at)
-                VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, clock_timestamp())
+                INSERT INTO tracking_order(order_id, customer_id, status, order_version, rider_id,
+                                           pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, updated_at)
+                VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, clock_timestamp())
                 ON CONFLICT (order_id) DO UPDATE SET
                     customer_id = COALESCE(tracking_order.customer_id, EXCLUDED.customer_id),
+                    pickup_lat = COALESCE(tracking_order.pickup_lat, EXCLUDED.pickup_lat),
+                    pickup_lng = COALESCE(tracking_order.pickup_lng, EXCLUDED.pickup_lng),
                     dropoff_lat = COALESCE(tracking_order.dropoff_lat, EXCLUDED.dropoff_lat),
                     dropoff_lng = COALESCE(tracking_order.dropoff_lng, EXCLUDED.dropoff_lng),
                     status = CASE WHEN EXCLUDED.order_version >= tracking_order.order_version THEN EXCLUDED.status ELSE tracking_order.status END,
                     order_version = GREATEST(tracking_order.order_version, EXCLUDED.order_version),
                     rider_id = COALESCE(NULLIF(?, ''), tracking_order.rider_id),
                     updated_at = clock_timestamp()
-                """, orderId, customerId, status, version, riderId, dropLat, dropLng, riderId);
+                """, orderId, customerId, status, version, riderId,
+                coordinate(pickup, "lat"), coordinate(pickup, "lng"),
+                coordinate(dropoff, "lat"), coordinate(dropoff, "lng"), riderId);
 
-        return buildSnapshot(orderId, status, riderId.isBlank() ? null : riderId, dropLat, dropLng);
+        return buildSnapshotFromProjection(orderId);
+    }
+
+    private static Double coordinate(Map<String, Object> point, String axis) {
+        return point != null && point.get(axis) instanceof Number n ? n.doubleValue() : null;
     }
 
     public TrackingSnapshot buildSnapshotFromProjection(String orderId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT status, rider_id, dropoff_lat, dropoff_lng FROM tracking_order WHERE order_id = ?", orderId);
+                "SELECT status, rider_id, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng FROM tracking_order WHERE order_id = ?", orderId);
         if (rows.isEmpty()) {
             return null;
         }
@@ -124,11 +132,14 @@ public class TrackingService {
                 orderId,
                 (String) row.get("status"),
                 (String) row.get("rider_id"),
+                (Double) row.get("pickup_lat"),
+                (Double) row.get("pickup_lng"),
                 (Double) row.get("dropoff_lat"),
                 (Double) row.get("dropoff_lng"));
     }
 
-    private TrackingSnapshot buildSnapshot(String orderId, String status, String riderId, Double dropLat, Double dropLng) {
+    private TrackingSnapshot buildSnapshot(String orderId, String status, String riderId,
+                                           Double pickupLat, Double pickupLng, Double dropLat, Double dropLng) {
         Instant now = Instant.now();
         if (riderId == null || riderId.isBlank() || "DELIVERED".equals(status) || "CANCELLED".equals(status)) {
             return new TrackingSnapshot(orderId, status, null, null, true, false, now.toString());
@@ -146,7 +157,7 @@ public class TrackingService {
             if (stale) {
                 return new TrackingSnapshot(orderId, status, null, null, true, true, now.toString());
             }
-            Integer eta = etaEstimator.estimateMinutes(lat, lng, dropLat, dropLng);
+            Integer eta = etaEstimator.estimateMinutes(status, lat, lng, pickupLat, pickupLng, dropLat, dropLng);
             RiderLocation loc = new RiderLocation(lat, lng, Instant.ofEpochMilli(receivedMs).toString());
             return new TrackingSnapshot(orderId, status, loc, eta, true, false, now.toString());
         } catch (Exception e) {

@@ -157,7 +157,46 @@ class SupportServiceTest {
         assertNull(response.order_id());
         assertTrue(response.sources().isEmpty());
         assertTrue(response.answer().contains("include your order_id"));
-        verifyNoInteractions(client);
+        verify(client, never()).fetchOrderContext(any(), any());
+    }
+
+    @Test
+    void askWithoutOrderIdUsesMostRecentOrder() {
+        BackendDataClient client = mock(BackendDataClient.class);
+        when(client.fetchLatestOrderContext("Bearer tok")).thenReturn(Map.of(
+                "id", "order_9", "status", "ACCEPTED", "total", 400, "restaurant_id", "r1"));
+        SupportService service = new SupportService(client, classifier, emptyProvider(), "", "gemini-3.8-flash", 5);
+
+        var response = service.ask(null, "Where is my order?", "CUSTOMER", "Bearer tok");
+
+        assertEquals("order_9", response.order_id());
+        assertTrue(response.answer().startsWith("About your most recent order order_9: "));
+        assertTrue(response.answer().contains("ACCEPTED"));
+    }
+
+    @Test
+    void modelAnswerThatInventsStatusIsReplacedByVerifiedAnswer() {
+        assertEquals("Rejected", askModel("Good news, your order has been delivered!"));
+        assertEquals("Rejected", askModel("It is PICKED_UP."));
+        assertEquals("Rejected", askModel("Your order is accepted and arrives in 7 minutes."));
+        assertEquals("Order status: ACCEPTED. The kitchen is working on it.", askModel("The kitchen is working on it."));
+        assertEquals("It is accepted but has not been picked up yet.", askModel("It is accepted but has not been picked up yet."));
+    }
+
+    private String askModel(String modelAnswer) {
+        BackendDataClient client = mock(BackendDataClient.class);
+        when(client.fetchOrderContext("order_3", "Bearer tok")).thenReturn(Map.of(
+                "id", "order_3", "status", "ACCEPTED", "total", 400, "restaurant_id", "r1"));
+        ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
+        when(chatClient.prompt().system(anyString()).user(anyString()).tools(any()).call().content()).thenReturn(modelAnswer);
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        when(builder.build()).thenReturn(chatClient);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ChatClient.Builder> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(builder);
+        String answer = new SupportService(client, classifier, provider, "test-key", "m", 5)
+                .ask("order_3", "Status?", "CUSTOMER", "Bearer tok").answer();
+        return answer.contains("Generated directly from verified") ? "Rejected" : answer;
     }
 
     @Test

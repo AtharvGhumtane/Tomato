@@ -52,7 +52,7 @@ public class LocationSubscriber implements MessageListener {
             }
 
             List<Map<String, Object>> orders = jdbc.queryForList("""
-                    SELECT order_id, status, dropoff_lat, dropoff_lng
+                    SELECT order_id, status, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng
                     FROM tracking_order
                     WHERE rider_id = ? AND status NOT IN ('DELIVERED', 'CANCELLED')
                     """, riderId);
@@ -61,7 +61,8 @@ public class LocationSubscriber implements MessageListener {
                 String status = (String) row.get("status");
                 Double dropLat = (Double) row.get("dropoff_lat");
                 Double dropLng = (Double) row.get("dropoff_lng");
-                Integer eta = etaEstimator.estimateMinutes(lat, lng, dropLat, dropLng);
+                Integer eta = etaEstimator.estimateMinutes(status, lat, lng,
+                        (Double) row.get("pickup_lat"), (Double) row.get("pickup_lng"), dropLat, dropLng);
 
                 TrackingService.TrackingSnapshot snapshot = new TrackingService.TrackingSnapshot(
                         orderId,

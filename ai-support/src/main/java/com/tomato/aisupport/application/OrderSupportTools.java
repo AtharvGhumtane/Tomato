@@ -23,6 +23,7 @@ public class OrderSupportTools {
 
     private Map<String, Object> cachedOrder;
     private Map<String, Object> cachedTracking;
+    private boolean trackingFetched;
 
     public OrderSupportTools(
             String authorizedOrderId,
@@ -113,8 +114,9 @@ public class OrderSupportTools {
         return List.copyOf(usedSources);
     }
 
-    public Map<String, Object> getTracking() {
-        if (cachedTracking == null) {
+    public synchronized Map<String, Object> getTracking() {
+        if (!trackingFetched) {
+            trackingFetched = true; // During an outage, do not wait for the timeout again on every tool call
             cachedTracking = backendClient.fetchTracking(authorizedOrderId, userAuthHeader);
         }
         return cachedTracking;

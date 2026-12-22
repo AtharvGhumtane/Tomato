@@ -19,12 +19,25 @@ public class EtaEstimator {
         this.bufferMin = bufferMin;
     }
 
-    public Integer estimateMinutes(Double riderLat, Double riderLng, Double dropoffLat, Double dropoffLng) {
+    /**
+     * Until the order is picked up the rider still has to go through the restaurant, so the pickup point is
+     * required; without it the result is null rather than an estimate that is known to be too short.
+     */
+    public Integer estimateMinutes(String status, Double riderLat, Double riderLng,
+                                   Double pickupLat, Double pickupLng, Double dropoffLat, Double dropoffLng) {
         if (riderLat == null || riderLng == null || dropoffLat == null || dropoffLng == null) {
             return null;
         }
-        double km = haversineKm(riderLat, riderLng, dropoffLat, dropoffLng) * roadFactor;
-        double travelMin = (km / Math.max(1.0, speedKmh)) * 60.0;
+        double straightKm;
+        if ("PICKED_UP".equals(status)) {
+            straightKm = haversineKm(riderLat, riderLng, dropoffLat, dropoffLng);
+        } else if (pickupLat == null || pickupLng == null) {
+            return null;
+        } else {
+            straightKm = haversineKm(riderLat, riderLng, pickupLat, pickupLng)
+                    + haversineKm(pickupLat, pickupLng, dropoffLat, dropoffLng);
+        }
+        double travelMin = (straightKm * roadFactor / Math.max(1.0, speedKmh)) * 60.0;
         return (int) Math.ceil(travelMin) + bufferMin;
     }
 

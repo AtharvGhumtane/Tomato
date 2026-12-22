@@ -1,6 +1,7 @@
 package com.tomato.order.api;
 
 import com.tomato.order.domain.Order;
+import com.tomato.order.persistence.OrderAuditRepository;
 import com.tomato.order.persistence.OrderRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -16,6 +17,7 @@ import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -23,12 +25,15 @@ import java.util.Map;
 public class InternalOrderContextController {
 
     private final OrderRepository orderRepository;
+    private final OrderAuditRepository orderAuditRepository;
     private final PublicKey userPublicKey;
 
     public InternalOrderContextController(
             OrderRepository orderRepository,
+            OrderAuditRepository orderAuditRepository,
             @Value("${JWT_USER_PUBLIC_KEY_PATH:/run/secrets/user_jwt_public.pem}") String userKeyPath) {
         this.orderRepository = orderRepository;
+        this.orderAuditRepository = orderAuditRepository;
         this.userPublicKey = loadPublicKey(userKeyPath);
     }
 
@@ -37,17 +42,42 @@ public class InternalOrderContextController {
             @PathVariable String id,
             @RequestHeader(value = "X-User-Authorization", required = false) String userAuthHeader,
             HttpServletRequest req) {
-        String scope = (String) req.getAttribute("serviceScope");
-        if (!"order:read".equals(scope)) {
+        Claims user = authorizeUser(userAuthHeader, req);
+        String actorRole = user.get("role", String.class);
+
+        Order order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+
+        boolean authorized = "ADMIN".equals(actorRole)
+                || ("CUSTOMER".equals(actorRole) && order.getCustomerId().equals(user.getSubject()));
+        if (!authorized) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized for this order");
+        }
+        return toContext(order);
+    }
+
+    @GetMapping("/latest/context")
+    public Map<String, Object> getLatestOrderContext(
+            @RequestHeader(value = "X-User-Authorization", required = false) String userAuthHeader,
+            HttpServletRequest req) {
+        Claims user = authorizeUser(userAuthHeader, req);
+        if (!"CUSTOMER".equals(user.get("role", String.class))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only customers have a latest order");
+        }
+        return orderRepository.findMostRelevantForCustomer(user.getSubject())
+                .map(this::toContext)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer has no orders"));
+    }
+
+    private Claims authorizeUser(String userAuthHeader, HttpServletRequest req) {
+        if (!"order:read".equals(req.getAttribute("serviceScope"))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Missing order:read scope");
         }
         if (userAuthHeader == null || !userAuthHeader.startsWith("Bearer ")) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing user authorization");
         }
-
-        Claims userClaims;
         try {
-            userClaims = Jwts.parser()
+            return Jwts.parser()
                     .verifyWith(userPublicKey)
                     .requireAudience("tomato-api")
                     .build()
@@ -56,30 +86,26 @@ public class InternalOrderContextController {
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid user token");
         }
+    }
 
-        String actorId = userClaims.getSubject();
-        String actorRole = userClaims.get("role", String.class);
-
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
-
-        boolean authorized = "ADMIN".equals(actorRole)
-                || ("CUSTOMER".equals(actorRole) && order.getCustomerId().equals(actorId));
-        if (!authorized) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized for this order");
-        }
-
-        return Map.of(
-                "id", order.getId(),
-                "customer_id", order.getCustomerId(),
-                "restaurant_id", order.getRestaurantId(),
-                "status", order.getStatus().name(),
-                "total", order.getTotal(),
-                "dropoff", Map.of("lat", order.getDropoffLat(), "lng", order.getDropoffLng()),
-                "assigned_rider_id", order.getAssignedRiderId() != null ? order.getAssignedRiderId() : "",
-                "version", order.getVersion(),
-                "updated_at", order.getUpdatedAt().toString()
-        );
+    private Map<String, Object> toContext(Order order) {
+        String status = order.getStatus().name();
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("id", order.getId());
+        context.put("customer_id", order.getCustomerId());
+        context.put("restaurant_id", order.getRestaurantId());
+        context.put("status", status);
+        context.put("status_since", orderAuditRepository.findStatusSince(order.getId(), status)
+                .orElse(order.getCreatedAt()).toString());
+        context.put("payment_state", order.getPaymentState().name());
+        context.put("total", order.getTotal());
+        context.put("pickup", Map.of("lat", order.getPickupLat(), "lng", order.getPickupLng()));
+        context.put("dropoff", Map.of("lat", order.getDropoffLat(), "lng", order.getDropoffLng()));
+        context.put("assigned_rider_id", order.getAssignedRiderId() != null ? order.getAssignedRiderId() : "");
+        context.put("version", order.getVersion());
+        context.put("created_at", order.getCreatedAt().toString());
+        context.put("updated_at", order.getUpdatedAt().toString());
+        return context;
     }
 
     private PublicKey loadPublicKey(String pathStr) {

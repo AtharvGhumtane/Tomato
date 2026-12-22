@@ -1,5 +1,7 @@
 package com.tomato.order;
 
+import com.tomato.order.persistence.OrderAuditRepository;
+import com.tomato.order.persistence.OrderRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -14,6 +16,8 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -21,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
 @SpringBootTest
-class FailedMessageRoutingTest {
+class OrderInfrastructureTest {
 
     @Container
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -49,6 +53,12 @@ class FailedMessageRoutingTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private OrderAuditRepository orderAuditRepository;
+
     @Test
     void paymentForUnknownOrderGoesStraightToDeadLetterQueue() throws Exception {
         publish("payment.apply.requested",
@@ -71,6 +81,33 @@ class FailedMessageRoutingTest {
         await("first retry", () -> count("order.retry.5s") == 1);
         await("second retry", () -> count("order.retry.30s") == 1);
         assertEquals(0, count("order.q"));
+    }
+
+    @Test
+    void supportQueriesFindActiveOrderAndRealStatusStart() {
+        insertOrder("order_old_active", "READY", 60);
+        insertOrder("order_new_done", "DELIVERED", 5);
+        assertEquals("order_old_active", orderRepository.findMostRelevantForCustomer("c_support").orElseThrow().getId());
+        assertTrue(orderRepository.findMostRelevantForCustomer("c_nobody").isEmpty());
+
+        insertAudit("a1", "ACCEPTED", "READY", 30);
+        insertAudit("a2", "READY", "READY", 1); // Payment audit: not a status change
+        Instant since = orderAuditRepository.findStatusSince("order_old_active", "READY").orElseThrow();
+        assertEquals(30, Duration.between(since, Instant.now()).toMinutes());
+    }
+
+    private void insertOrder(String id, String status, int minutesAgo) {
+        jdbc.update("""
+                INSERT INTO orders(id, customer_id, restaurant_id, status, total, dropoff_lat, dropoff_lng, pickup_lat, pickup_lng, payment_state, created_at)
+                VALUES (?, 'c_support', 'restaurant_demo', ?, 5, 19, 72, 19, 72, 'PAID', clock_timestamp() - make_interval(mins => ?))
+                """, id, status, minutesAgo);
+    }
+
+    private void insertAudit(String id, String from, String to, int minutesAgo) {
+        jdbc.update("""
+                INSERT INTO order_audit(id, order_id, actor_id, from_status, to_status, created_at)
+                VALUES (?, 'order_old_active', 'x', ?, ?, clock_timestamp() - make_interval(mins => ?))
+                """, id, from, to, minutesAgo);
     }
 
     private void publish(String type, String data) {

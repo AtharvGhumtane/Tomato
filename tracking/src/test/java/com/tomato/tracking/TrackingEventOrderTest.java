@@ -38,7 +38,7 @@ class TrackingEventOrderTest {
         r.add("spring.data.redis.password", () -> "");
     }
 
-    private static final String CREATED = "{\"orderId\":\"%s\",\"customerId\":\"c1\",\"status\":\"PLACED\",\"orderVersion\":1,\"dropoff\":{\"lat\":19.08,\"lng\":72.88}}";
+    private static final String CREATED = "{\"orderId\":\"%s\",\"customerId\":\"c1\",\"status\":\"PLACED\",\"orderVersion\":1,\"pickup\":{\"lat\":19.07,\"lng\":72.87},\"dropoff\":{\"lat\":19.08,\"lng\":72.88}}";
     private static final String ACCEPTED = "{\"orderId\":\"%s\",\"status\":\"ACCEPTED\",\"orderVersion\":3}";
     private static final String ASSIGNED = "{\"orderId\":\"%s\",\"riderId\":\"r1\"}";
 
@@ -81,6 +81,7 @@ class TrackingEventOrderTest {
         assertEquals("r1", row.get("rider_id"));
         assertEquals("c1", row.get("customer_id"));
         assertEquals(19.08, row.get("dropoff_lat"));
+        assertEquals(19.07, row.get("pickup_lat"));
     }
 
     private void send(String type, String data, String orderId) {

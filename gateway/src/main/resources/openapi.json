@@ -1472,7 +1472,7 @@
             "type": "string",
             "maxLength": 128,
             "example": "order_123",
-            "description": "Needed for order-specific answers"
+            "description": "Optional; without it the answer is about your most recent order"
           },
           "question": {
             "type": "string",
@@ -1526,8 +1526,10 @@
           "category": {
             "type": "string",
             "enum": [
+              "AWAITING_PAYMENT",
               "AWAITING_RESTAURANT",
               "AWAITING_RIDER",
+              "RIDER_TO_RESTAURANT",
               "IN_TRANSIT",
               "LOCATION_STALE",
               "NONE",
@@ -1539,6 +1541,19 @@
           },
           "data_as_of": {
             "type": "string"
+          },
+          "delayed": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "True when the order has been in this stage longer than expected"
+          },
+          "minutes_in_status": {
+            "type": "integer",
+            "nullable": true
+          },
+          "expected_minutes": {
+            "type": "integer",
+            "nullable": true
           }
         }
       },
@@ -1592,7 +1607,8 @@
           "etaMinutes": {
             "type": "integer",
             "example": 12,
-            "nullable": true
+            "nullable": true,
+            "description": "Estimated minutes to the customer; before pickup it includes the trip to the restaurant"
           },
           "etaEstimated": {
             "type": "boolean"

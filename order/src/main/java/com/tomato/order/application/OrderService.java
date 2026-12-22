@@ -166,6 +166,7 @@ public class OrderService {
                         "restaurantId", restaurant.getId(),
                         "status", order.getStatus().name(),
                         "total", total,
+                        "pickup", Map.of("lat", order.getPickupLat(), "lng", order.getPickupLng()),
                         "dropoff", Map.of("lat", order.getDropoffLat(), "lng", order.getDropoffLng()),
                         "orderVersion", order.getVersion()
                 )
