@@ -49,7 +49,7 @@ export type Restaurant = {
   menu: MenuItem[];
 };
 export type Search = { text: string; vegetarian: boolean; sort: 'DISTANCE' | 'RATING' | 'NAME'; near: Point };
-export type Review = { id: string; stars: number; comment: string | null; hidden: boolean; created_at: string };
+export type Review = { id: string; author: string | null; stars: number; comment: string | null; hidden: boolean; created_at: string };
 export type Order = {
   id: string;
   status: Status;

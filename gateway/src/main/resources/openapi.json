@@ -4265,6 +4265,10 @@
           "id": {
             "type": "string"
           },
+          "author": {
+            "type": "string",
+            "nullable": true
+          },
           "stars": {
             "type": "integer"
           },

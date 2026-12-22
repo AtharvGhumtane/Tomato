@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, type MenuItem } from '../api';
 import { useBasket } from '../basket';
 import { rupees } from '../format';
 import { usePoll } from '../hooks';
-import { ReviewList } from '../Reviews';
+import { DropReview, ReviewList } from '../Reviews';
 import { DietMark, Empty, Problem, Rating, Sign } from '../ui';
 
 function Stepper({ restaurantId, item }: { restaurantId: string; item: MenuItem }) {
@@ -41,7 +42,8 @@ function Stepper({ restaurantId, item }: { restaurantId: string; item: MenuItem 
 export function Menu() {
   const { id = '' } = useParams();
   const basket = useBasket();
-  const { data, error } = usePoll(api.restaurants, 60_000);
+  const { data, error, reload } = usePoll(api.restaurants, 60_000);
+  const [sent, setSent] = useState(0);
   const kitchen = data?.find((r) => r.id === id);
   if (error && !data) return <Problem>{error}</Problem>;
   if (!data) return <p className="hint">Opening the menu…</p>;
@@ -86,7 +88,8 @@ export function Menu() {
         <section>
           <h2>Reviews</h2>
           <Rating value={kitchen.rating} count={kitchen.rating_count} />
-          <ReviewList restaurantId={id} />
+          <DropReview key={id} restaurant={kitchen} onDone={() => (setSent(sent + 1), reload())} />
+          <ReviewList key={sent} restaurantId={id} />
         </section>
       </div>
       <aside className={mine ? 'bill bill-on' : 'bill'} aria-label="Basket">

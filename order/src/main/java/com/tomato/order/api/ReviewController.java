@@ -30,8 +30,9 @@ public class ReviewController {
     @PostMapping("/orders/{id}/review")
     @ResponseStatus(HttpStatus.CREATED)
     public void create(@PathVariable String id, @Valid @RequestBody ReviewRequest req,
+                       @RequestHeader("Authorization") String authorization,
                        @RequestAttribute String actorId, @RequestAttribute String actorRole) {
-        reviews.create(id, actorId, actorRole, req.stars(), req.comment());
+        reviews.create(id, actorId, actorRole, authorization, req.stars(), req.comment());
     }
 
     @GetMapping("/restaurants/{id}/reviews")

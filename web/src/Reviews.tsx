@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Order, type Review } from './api';
-import { day } from './format';
+import { clock, day } from './format';
 import { useAction, usePoll } from './hooks';
 import { Button, Problem } from './ui';
 
@@ -35,9 +35,13 @@ function ReviewRow({ review, onChange }: { review: Review; onChange?: () => Prom
   return (
     <li className={review.hidden ? 'review-hidden' : ''}>
       <p>
-        <Stars count={review.stars} /> <span className="hint">{day(review.created_at)}</span>
+        <strong>{review.author ?? 'A customer'}</strong>{' '}
+        <span className="hint">
+          {day(review.created_at)}, {clock(review.created_at)}
+        </span>
         {review.hidden && <strong> Hidden from customers</strong>}
       </p>
+      <Stars count={review.stars} />
       {review.comment && <p>{review.comment}</p>}
       {onChange && (
         <Button look="quiet" busy={!!busy} onClick={() => run('hide', async () => (await api.hideReview(review.id, !review.hidden), onChange()))}>
@@ -50,10 +54,10 @@ function ReviewRow({ review, onChange }: { review: Review; onChange?: () => Prom
 }
 
 /** Asks for a review of a delivered order, or shows the one already given. */
-export function RateOrder({ order, onDone }: { order: Order; onDone: () => Promise<void> }) {
+export function RateOrder({ order, onDone, title = 'How was the food?' }: { order: Order; onDone: () => Promise<unknown>; title?: string }) {
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState('');
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(stars);
   if (order.review_stars) {
     return (
       <p className="rated">
@@ -63,12 +67,16 @@ export function RateOrder({ order, onDone }: { order: Order; onDone: () => Promi
   }
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void run('review', async () => (await api.review(order.id, stars, comment.trim()), onDone()));
+    void run('review', async () => {
+      if (!stars) throw new Error('Choose how many stars first.');
+      await api.review(order.id, stars, comment.trim());
+      await onDone();
+    });
   };
   return (
     <form className="form rate" onSubmit={submit}>
       <fieldset>
-        <legend>How was the food?</legend>
+        <legend>{title}</legend>
         {SCALE.map((n) => (
           <label key={n} className={n <= stars ? 'on' : ''}>
             <input type="radio" name="stars" checked={stars === n} onChange={() => setStars(n)} aria-label={n === 1 ? '1 star' : `${n} stars`} />
@@ -76,16 +84,29 @@ export function RateOrder({ order, onDone }: { order: Order; onDone: () => Promi
           </label>
         ))}
       </fieldset>
-      {stars > 0 && (
-        <>
-          <label>
-            Anything others should know? (optional)
-            <textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} rows={3} />
-          </label>
-          <Button busy={!!busy}>Send review</Button>
-        </>
-      )}
+      <label>
+        Anything others should know? (optional)
+        <textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} rows={3} />
+      </label>
+      <p className="hint">Everyone can see your name with your review.</p>
+      <Button busy={!!busy}>Send review</Button>
       <Problem>{error}</Problem>
     </form>
+  );
+}
+
+/** On a restaurant's page: reviews the customer's latest delivered order from there, or says when they can. */
+export function DropReview({ restaurant, onDone }: { restaurant: { id: string; name: string }; onDone: () => Promise<unknown> }) {
+  const { data, error, reload } = usePoll(api.orders, 30_000);
+  if (!data) return <Problem>{error}</Problem>;
+  const eaten = data.filter((o) => o.restaurant.id === restaurant.id && o.status === 'DELIVERED');
+  const order = eaten.find((o) => !o.review_stars);
+  if (order) return <RateOrder key={order.id} title="Drop a review" order={order} onDone={() => Promise.all([reload(), onDone()])} />;
+  return (
+    <p className="notice">
+      {eaten.length
+        ? 'Thank you for your review. You can drop another one after your next order from here.'
+        : `You can drop a review here once ${restaurant.name} has delivered an order to you.`}
+    </p>
   );
 }

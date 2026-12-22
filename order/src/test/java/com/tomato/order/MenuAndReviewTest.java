@@ -1,5 +1,6 @@
 package com.tomato.order;
 
+import com.sun.net.httpserver.HttpServer;
 import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -39,6 +41,7 @@ class MenuAndReviewTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final KeyPair USER_KEYS = Jwts.SIG.RS256.keyPair().build();
     private static final KeyPair SERVICE_KEYS = Jwts.SIG.RS256.keyPair().build();
+    private static volatile boolean authWorks = true;
 
     @Container
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -51,6 +54,26 @@ class MenuAndReviewTest {
         r.add("spring.datasource.password", postgres::getPassword);
         r.add("JWT_USER_PUBLIC_KEY_PATH", () -> userKey);
         r.add("SERVICE_JWT_PUBLIC_KEY_PATH", () -> serviceKey);
+        r.add("AUTH_BASE_URL", MenuAndReviewTest::startAuth);
+    }
+
+    /** Stands in for Auth: answers with a name only for a request that carries the caller's token. */
+    private static String startAuth() {
+        try {
+            HttpServer auth = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            auth.createContext("/api/auth/me", exchange -> {
+                boolean known = authWorks && exchange.getRequestHeaders().getFirst("Authorization").startsWith("Bearer ey");
+                byte[] body = "{\"id\":\"cust_1\",\"name\":\"Asha Rao\",\"email\":\"asha@example.com\"}".getBytes();
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(known ? 200 : 503, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            auth.start();
+            return "http://localhost:" + auth.getAddress().getPort();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static String publicKeyFile(KeyPair keys) throws IOException {
@@ -236,10 +259,33 @@ class MenuAndReviewTest {
         assertEquals(2, dosa.path("rating_count").asInt());
         JsonNode reviews = get("/api/restaurants/restaurant_dosa/reviews", customer).body().path("reviews");
         assertEquals("Crisp and hot", reviews.get(1).path("comment").asString());
-        assertFalse(reviews.toString().contains("cust_1"), "Reviews must not reveal who wrote them");
+        assertEquals("Asha Rao", reviews.get(1).path("author").asString());
+        assertFalse(reviews.get(1).path("created_at").asString().isEmpty());
+        assertFalse(reviews.toString().contains("cust_1") || reviews.toString().contains("@"), "Only the name is public");
 
         JsonNode orders = get("/api/orders", customer).body().path("orders");
         assertEquals(Set.of(4, 5), Set.of(orders.get(0).path("review_stars").asInt(), orders.get(1).path("review_stars").asInt()));
+    }
+
+    @Test
+    void aReviewWithoutANameIsNotSavedAndCanBeSentAgain() {
+        String order = delivered("o1", "restaurant_dosa");
+        authWorks = false;
+        try {
+            assertEquals(503, review(order, 5, null).status());
+        } finally {
+            authWorks = true;
+        }
+        assertEquals(201, review(order, 5, null).status());
+    }
+
+    @Test
+    void reviewsFromBeforeNamesWereKeptAreStillListed() {
+        jdbc.update("INSERT INTO review(id, order_id, restaurant_id, customer_id, stars) VALUES ('old', ?, 'restaurant_dosa', 'cust_1', 4)",
+                delivered("o1", "restaurant_dosa"));
+        JsonNode old = get("/api/restaurants/restaurant_dosa/reviews", customer).body().path("reviews").get(0);
+        assertEquals(4, old.path("stars").asInt());
+        assertTrue(old.path("author").isNull());
     }
 
     @Test

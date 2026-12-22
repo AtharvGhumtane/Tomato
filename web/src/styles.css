@@ -210,6 +210,7 @@ input:not([type=radio], [type=checkbox]), select, textarea { min-height: 46px; p
 .rate fieldset label:focus-within { outline: 3px solid #1c62c4; }
 .rate fieldset input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 .rated { font-weight: 600; }
+.menu-list .rate, .menu-list section > .notice { margin-block: 16px; }
 
 /* Kitchen */
 .board-notice { margin-bottom: 20px; }

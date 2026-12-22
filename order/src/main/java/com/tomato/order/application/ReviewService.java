@@ -17,19 +17,22 @@ public class ReviewService {
 
     private static final int MAX_LISTED = 50;
 
-    public record ReviewView(String id, int stars, String comment, boolean hidden, String created_at) {}
+    /** {@code author} is null for reviews written before names were kept. */
+    public record ReviewView(String id, String author, int stars, String comment, boolean hidden, String created_at) {}
 
     private final OrderRepository orders;
     private final RestaurantRepository restaurants;
+    private final ProfileClient profiles;
     private final JdbcTemplate jdbc;
 
-    public ReviewService(OrderRepository orders, RestaurantRepository restaurants, JdbcTemplate jdbc) {
+    public ReviewService(OrderRepository orders, RestaurantRepository restaurants, ProfileClient profiles, JdbcTemplate jdbc) {
         this.orders = orders;
         this.restaurants = restaurants;
+        this.profiles = profiles;
         this.jdbc = jdbc;
     }
 
-    public void create(String orderId, String actorId, String role, int stars, String comment) {
+    public void create(String orderId, String actorId, String role, String authorization, int stars, String comment) {
         Order order = orders.findById(orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
         if (!"CUSTOMER".equals(role) || !order.getCustomerId().equals(actorId)) {
@@ -39,10 +42,10 @@ public class ReviewService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You can review an order after it is delivered");
         }
         int created = jdbc.update("""
-                INSERT INTO review(id, order_id, restaurant_id, customer_id, stars, comment)
-                VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (order_id) DO NOTHING
-                """, "review_" + UUID.randomUUID(), orderId, order.getRestaurantId(), actorId, stars,
-                comment == null || comment.isBlank() ? null : comment.strip());
+                INSERT INTO review(id, order_id, restaurant_id, customer_id, author_name, stars, comment)
+                VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (order_id) DO NOTHING
+                """, "review_" + UUID.randomUUID(), orderId, order.getRestaurantId(), actorId,
+                profiles.nameOf(authorization), stars, comment == null || comment.isBlank() ? null : comment.strip());
         if (created == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already reviewed this order");
         }
@@ -54,11 +57,11 @@ public class ReviewService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurant not found");
         }
         return jdbc.query("""
-                SELECT id, stars, comment, hidden, created_at FROM review
+                SELECT id, author_name, stars, comment, hidden, created_at FROM review
                 WHERE restaurant_id = ? AND (NOT hidden OR ?)
                 ORDER BY created_at DESC LIMIT ?
-                """, (rs, n) -> new ReviewView(rs.getString("id"), rs.getInt("stars"), rs.getString("comment"),
-                rs.getBoolean("hidden"), rs.getTimestamp("created_at").toInstant().toString()),
+                """, (rs, n) -> new ReviewView(rs.getString("id"), rs.getString("author_name"),
+                rs.getInt("stars"), rs.getString("comment"), rs.getBoolean("hidden"), rs.getTimestamp("created_at").toInstant().toString()),
                 restaurantId, "ADMIN".equals(role), MAX_LISTED);
     }
 

@@ -37,7 +37,7 @@ Seven backend services and a web app on a private Docker network. PostgreSQL has
 - **Several roles:** a rider who also orders food uses the same account. Each role has its own id, so the histories stay separate, and switching role returns a new token.
 - **Google login:** OAuth 2.0 authorization code flow with PKCE. If the email already has an account, its password is asked once before linking, because emails are not verified at sign-up. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to turn it on.
 - **Menus:** owners edit their dishes and mark them sold out. The server checks every order against the menu and its prices. Evaluation restaurants have no menu and accept the prices they are sent.
-- **Search and reviews:** search by restaurant or dish, vegetarian only, sorted by name, rating or distance. A delivered order can be reviewed once, and admins can hide a review.
+- **Search and reviews:** search by restaurant or dish, vegetarian only, sorted by name, rating or distance. A delivered order can be reviewed once, from the restaurant's page or the order. Everyone signed in sees the name, time, stars and text, and admins can hide a review.
 
 ## Run locally
 
