@@ -1,36 +1,86 @@
 # Tomato Live
 
-Food-delivery dispatch, payment, live SSE tracking, and grounded AI support backend built with **Java 21** and **Spring Boot 3.4**.
+Food-delivery backend with rider dispatch, signed payment webhooks, live tracking and grounded AI support. Built with **Java 21** and **Spring Boot 4.1**.
 
 ## Architecture
 
-Seven application services on a private Docker Compose network (`tomato-net`), backed by PostgreSQL (separate DB & user per persistent service), Redis (GEO + Pub/Sub), and RabbitMQ (durable outbox/inbox events):
+Seven services on a private Docker network. PostgreSQL has a separate database and user for each service that stores data, Redis holds rider locations and rate limits, and RabbitMQ carries events between services.
 
 | Service | Responsibility |
 | --- | --- |
-| `gateway` | Public entry point (`:8080`), routing, JWT edge validation, `/docs` |
-| `auth` | Authentication, RS256 JWT issuance, evaluation actor provisioning |
-| `order` | Orders, items, restaurant snapshots, state machine, idempotency |
-| `dispatch` | Rider profiles, capacity, GEO lookup, 30s offers, atomic assignment |
-| `payment` | Webhook HMAC verification, deduplication, manual-refund flagging |
-| `tracking` | Order-authorized SSE live tracking and ETA estimation |
-| `ai-support` | Grounded order-support responses using Gemini via Spring AI |
+| `gateway` | Only public entry point (`:8080`): routing, JWT checks, rate limits, CORS, `/docs` |
+| `auth` | Login, JWT signing, evaluation actors |
+| `order` | Orders, state machine, idempotent creation, payment state |
+| `dispatch` | Rider locations and capacity, 30-second offers, atomic assignment, surge handling, batching |
+| `payment` | Webhook signature check, replay protection, refund flags |
+| `tracking` | Live tracking over SSE, with ETA |
+| `ai-support` | Order questions answered by Gemini and checked against real order data |
 
-## Quick Start
+### How it stays correct
 
-1. Copy `.env.example` to `.env` and fill in your secrets (`PAYMENT_WEBHOOK_SECRET`, `GEMINI_API_KEY`, DB/Redis/RabbitMQ passwords).
-2. Generate RS256 JWT keypairs into `./secrets/` (never commit `./secrets/`).
-3. Build and start:
+- **No double assignment:** offers and assignments are made in one transaction that locks the job, then the rider. Unique indexes and a capacity check in the database back this up.
+- **No lost events:** events are saved in an outbox in the same transaction as the change, then published with broker confirmation. Consumers ignore duplicates.
+- **Failed messages:** retried after 5 seconds, 30 seconds and 5 minutes, then moved to `<service>.dlq`.
+- **Self-check:** Dispatch compares rider slot counters with real offers and orders every minute and logs `SLOT_MISMATCH` if they differ.
+- **AI answers:** an answer that contradicts the real status or invents a time is replaced by one built from verified data. The same happens when Gemini is slow or has no key.
+
+### Bonus features
+
+- **Rate limiting:** per user, or per IP for login. Over the limit returns `429` with `Retry-After`.
+- **Surge-aware assignment:** when an area has more waiting orders than free riders, the search widens from 10 to 15 km and the longest-waiting order goes first. Admins can see it at `GET /api/admin/dispatch/surge`.
+- **Batching:** a rider still on the way to collect one order can get a second if both trips fit together.
+
+## Run locally
+
+You need Docker with Compose 2.24 or newer, and OpenSSL. Java 21 and Maven are only needed for the tests.
+
+1. Copy `.env.example` to `.env` and replace every `change_me` value.
+2. Create the JWT keys. Services do not start without them.
    ```bash
-   mvn clean package -DskipTests
-   docker compose up --build -d
+   mkdir -p secrets
+   for name in user service; do
+     openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out secrets/${name}_jwt_private.pem
+     openssl pkey -in secrets/${name}_jwt_private.pem -pubout -out secrets/${name}_jwt_public.pem
+   done
+   chmod 644 secrets/*.pem   # The containers run as a non-root user and must be able to read them
+   chmod 700 secrets
    ```
+3. Start everything:
+   ```bash
+   docker compose up -d --build --wait
+   ```
+4. Open <http://localhost:8080/docs>.
 
-## Build Status
+Never commit `.env` or `secrets/`.
 
-- [x] Phase 1: Repository, Maven multi-module skeleton, Docker Compose, `.env.example`, PostgreSQL init
-- [ ] Phase 2: Gateway, Auth & Evaluation Provisioning
-- [ ] Phase 3: Order & Payment Services
-- [ ] Phase 4: Dispatch & Concurrency Tests
-- [ ] Phase 5: Tracking SSE & AI Support
-- [ ] Phase 6: Integration, Race Tests & Simulator
+## Tests
+
+```bash
+mvn verify                              # Needs Docker for the test databases
+java scripts/Simulator.java 300 60      # 300 orders in 60 seconds, 100 moving riders; ends with PASS or FAIL
+```
+
+The simulator needs the running stack with `EVAL_ENABLED=true`, and reads the webhook secret from `.env`.
+
+## Deploy with HTTPS
+
+Use a Linux server with 8 GB of memory, and point a domain at it. Open ports 80 and 443 only.
+
+1. Follow steps 1 and 2 above on the server. Also set `DOMAIN` in `.env`, and `EVAL_ENABLED=true` if the evaluators need test actors.
+2. Start with the production file, which adds HTTPS, memory limits and daily backups:
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+   ```
+3. Check `https://<your domain>/docs`.
+
+Set the database, Redis and RabbitMQ passwords before the first start. PostgreSQL and RabbitMQ only read them when their volumes are created.
+
+### Backups
+
+A dump of all databases is written to `backups/` every day, and the newest 7 are kept. Copy them to another machine too. To restore, stop the application services first, then:
+
+```bash
+gunzip -c backups/<file>.sql.gz | docker exec -i tomato-postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres'
+```
+
+Two errors about the `postgres` user already existing are expected. Any other error needs attention.

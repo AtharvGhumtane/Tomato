@@ -1,0 +1,93 @@
+# Production additions: HTTPS, memory limits, log rotation and daily backups.
+# docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-java: &java
+  mem_limit: 640m
+  logging: *logging
+
+x-java-options: &java-options
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=50 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: tomato-caddy
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, for example api.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      gateway:
+        condition: service_healthy
+    mem_limit: 128m
+    logging: *logging
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  backup:
+    image: postgres:16-alpine
+    container_name: tomato-backup
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_ROOT_USER}
+      PGPASSWORD: ${POSTGRES_ROOT_PASSWORD}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 128m
+    logging: *logging
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  gateway:
+    <<: *java
+    ports: !reset [] # Only Caddy is reachable from outside
+    environment:
+      <<: *java-options
+      PUBLIC_BASE_URL: https://${DOMAIN}
+      TRUST_X_FORWARDED_FOR: "true"
+
+  auth:
+    <<: *java
+    environment: *java-options
+  order:
+    <<: *java
+    environment: *java-options
+  dispatch:
+    <<: *java
+    environment: *java-options
+  payment:
+    <<: *java
+    environment: *java-options
+  tracking:
+    <<: *java
+    environment: *java-options
+  ai-support:
+    <<: *java
+    environment: *java-options
+
+  postgres:
+    mem_limit: 768m
+    logging: *logging
+  redis:
+    mem_limit: 256m
+    logging: *logging
+  rabbitmq:
+    mem_limit: 640m
+    logging: *logging
+
+volumes:
+  caddy_data:

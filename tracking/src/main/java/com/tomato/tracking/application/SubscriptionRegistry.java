@@ -54,6 +54,10 @@ public class SubscriptionRegistry {
         }
     }
 
+    public boolean hasSubscribers() {
+        return !subscriptions.isEmpty();
+    }
+
     public Set<String> getActiveOrderIds() {
         return Set.copyOf(subscriptions.keySet());
     }

@@ -66,7 +66,9 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
     private PublicKey loadPublicKey(String pathStr) {
         try {
             Path path = Path.of(pathStr);
-            if (!Files.exists(path)) {
+            // Only the test build sets this property. Otherwise a missing key must stop the service: a random
+            // key would start normally and then reject every token.
+            if (!Files.exists(path) && Boolean.getBoolean("tomato.generate-missing-keys")) {
                 return Jwts.SIG.RS256.keyPair().build().getPublic();
             }
             String pem = Files.readString(path)

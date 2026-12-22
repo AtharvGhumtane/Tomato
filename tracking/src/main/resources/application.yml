@@ -5,6 +5,10 @@ server:
 spring:
   application:
     name: tomato-tracking
+  task:
+    scheduling:
+      pool:
+        size: 3 # location updates must not wait for heartbeats or cleanup
   flyway:
     enabled: true
     locations: classpath:db/migration

@@ -80,7 +80,8 @@ class OrderPhase3Test {
         paymentApplyService = new PaymentApplyService(orderRepository, paymentApplicationRepository,
                 orderAuditRepository, outboxRepository, mapper);
         statusTransitionService = new StatusTransitionService(orderRepository, restaurantRepository,
-                orderAuditRepository, outboxRepository, new ServiceTokenProvider("/nonexistent"), mapper);
+                orderAuditRepository, outboxRepository, new ServiceTokenProvider("/nonexistent"), mapper,
+                mock(org.springframework.transaction.PlatformTransactionManager.class), "http://dispatch:8080");
     }
 
     private OrderService.CreateOrderRequest sampleRequest(long unitPrice) {

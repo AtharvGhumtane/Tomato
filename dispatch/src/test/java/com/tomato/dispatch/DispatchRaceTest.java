@@ -2,6 +2,7 @@ package com.tomato.dispatch;
 
 import com.tomato.dispatch.application.DispatchService;
 import com.tomato.dispatch.application.LocationService;
+import com.tomato.dispatch.application.SlotAudit;
 import com.tomato.dispatch.application.SurgeMonitor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,6 +61,9 @@ class DispatchRaceTest {
 
     @Autowired
     private SurgeMonitor surgeMonitor;
+
+    @Autowired
+    private SlotAudit slotAudit;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -275,6 +279,19 @@ class DispatchRaceTest {
         dispatchService.handleOrderDelivered(UUID.randomUUID(), "active", 5);
 
         assertEquals(List.of("waiting"), dispatchService.claimDueSearchingJobs(10));
+    }
+
+    @Test
+    void slotAuditFindsOnlyWrongCounters() {
+        seedRider("r_ok", 2, 19.076, 72.8777);
+        ready("a", 19.076, 19.1);
+        dispatchService.acceptOffer("r_ok", dispatchService.tryCreateOffer("a").orElseThrow());
+        ready("b", 19.076, 19.1);
+        dispatchService.tryCreateOffer("b").orElseThrow();
+        assertEquals(List.of(), slotAudit.findMismatches());
+
+        jdbc.update("INSERT INTO rider(id, capacity, used_slots, enabled) VALUES ('r_stuck', 2, 1, TRUE)");
+        assertEquals(List.of(new SlotAudit.Mismatch("r_stuck", 1, 0)), slotAudit.findMismatches());
     }
 
     private void ready(String orderId, double pickupLat, double dropoffLat) {

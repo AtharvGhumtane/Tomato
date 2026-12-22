@@ -1,0 +1,8 @@
+# Caddy obtains and renews the HTTPS certificate for DOMAIN by itself.
+{$DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	# Caddy replaces any X-Forwarded-For sent by the client, so the gateway can trust it.
+	reverse_proxy gateway:8080 {
+		flush_interval -1 # Send live tracking events immediately
+	}
+}

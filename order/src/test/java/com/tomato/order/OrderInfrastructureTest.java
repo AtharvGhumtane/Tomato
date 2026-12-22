@@ -1,5 +1,8 @@
 package com.tomato.order;
 
+import com.sun.net.httpserver.HttpServer;
+import com.tomato.order.application.StatusTransitionService;
+import com.tomato.order.messaging.MessageCleanup;
 import com.tomato.order.persistence.OrderAuditRepository;
 import com.tomato.order.persistence.OrderRepository;
 import org.junit.jupiter.api.Test;
@@ -10,15 +13,22 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -42,7 +52,37 @@ class OrderInfrastructureTest {
         r.add("spring.datasource.password", postgres::getPassword);
         r.add("spring.rabbitmq.host", rabbit::getHost);
         r.add("spring.rabbitmq.port", () -> rabbit.getMappedPort(5672));
+        r.add("DISPATCH_BASE_URL", () -> "http://localhost:" + startSlowDispatch());
     }
+
+    private static final CountDownLatch dispatchAsked = new CountDownLatch(1);
+    private static final CountDownLatch dispatchMayAnswer = new CountDownLatch(1);
+
+    private static int startSlowDispatch() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.createContext("/", exchange -> {
+                dispatchAsked.countDown();
+                try {
+                    dispatchMayAnswer.await(1500, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                byte[] body = "{\"rider_id\":\"rider_1\"}".getBytes();
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            server.start();
+            return server.getAddress().getPort();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Autowired
+    private StatusTransitionService statusTransitionService;
 
     @Autowired
     private RabbitTemplate rabbitTemplate;
@@ -95,6 +135,51 @@ class OrderInfrastructureTest {
         Instant since = orderAuditRepository.findStatusSince("order_old_active", "READY").orElseThrow();
         assertEquals(30, Duration.between(since, Instant.now()).toMinutes());
     }
+
+    @Test
+    void slowDispatchDoesNotLockTheOrderAndCancellationWins() throws Exception {
+        insertOrder("order_slow", "READY", 1);
+        CompletableFuture<Integer> pickup = CompletableFuture.supplyAsync(() -> {
+            try {
+                statusTransitionService.transition("order_slow", "PICKED_UP", null, "rider_1", "RIDER", null);
+                return 200;
+            } catch (ResponseStatusException e) {
+                return e.getStatusCode().value();
+            }
+        });
+        assertTrue(dispatchAsked.await(10, TimeUnit.SECONDS));
+
+        statusTransitionService.transition("order_slow", "CANCELLED", "test", "admin", "ADMIN", null);
+        assertFalse(pickup.isDone(), "The cancellation had to wait for Dispatch");
+        dispatchMayAnswer.countDown();
+
+        assertEquals(409, pickup.get(10, TimeUnit.SECONDS));
+        assertEquals("CANCELLED", jdbc.queryForObject("SELECT status FROM orders WHERE id = 'order_slow'", String.class));
+
+        insertOrder("order_normal", "READY", 1);
+        assertEquals("PICKED_UP", statusTransitionService
+                .transition("order_normal", "PICKED_UP", null, "rider_1", "RIDER", null).status());
+        assertEquals("DELIVERED", statusTransitionService
+                .transition("order_normal", "DELIVERED", null, "rider_1", "RIDER", null).status());
+    }
+
+    @Test
+    void cleanupRemovesOnlyOldFinishedMessages() {
+        UUID oldInbox = UUID.randomUUID(), newInbox = UUID.randomUUID();
+        jdbc.update("INSERT INTO inbox(consumer, event_id, received_at) VALUES ('t', ?, now() - interval '8 days'), ('t', ?, now())", oldInbox, newInbox);
+        for (String[] row : new String[][]{{"sent", "now() - interval '8 days'"}, {"waiting", "NULL"}}) {
+            jdbc.update("INSERT INTO outbox(id, event_type, aggregate_id, aggregate_version, routing_key, payload, correlation_id, created_at, published_at, next_attempt_at) "
+                    + "VALUES (?, 't', ?, 1, 't', '{}'::jsonb, 'c', now() - interval '9 days', " + row[1] + ", now() + interval '1 day')", UUID.randomUUID(), row[0]);
+        }
+
+        messageCleanup.deleteOldMessages();
+
+        assertEquals(newInbox, jdbc.queryForObject("SELECT event_id FROM inbox WHERE consumer = 't'", UUID.class));
+        assertEquals("waiting", jdbc.queryForObject("SELECT aggregate_id FROM outbox WHERE event_type = 't'", String.class));
+    }
+
+    @Autowired
+    private MessageCleanup messageCleanup;
 
     private void insertOrder(String id, String status, int minutesAgo) {
         jdbc.update("""

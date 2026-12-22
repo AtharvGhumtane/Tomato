@@ -6,10 +6,12 @@ import com.tomato.order.persistence.OrderAuditRepository;
 import com.tomato.order.persistence.OrderRepository;
 import com.tomato.order.persistence.OutboxRepository;
 import com.tomato.order.persistence.RestaurantRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
@@ -29,6 +31,8 @@ public class StatusTransitionService {
     private final ServiceTokenProvider serviceTokenProvider;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
+    private final TransactionTemplate transactionTemplate;
+    private final String dispatchBaseUrl;
 
     public StatusTransitionService(
             OrderRepository orderRepository,
@@ -36,7 +40,11 @@ public class StatusTransitionService {
             OrderAuditRepository orderAuditRepository,
             OutboxRepository outboxRepository,
             ServiceTokenProvider serviceTokenProvider,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager,
+            @Value("${DISPATCH_BASE_URL:http://dispatch:8080}") String dispatchBaseUrl) {
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.dispatchBaseUrl = dispatchBaseUrl;
         this.orderRepository = orderRepository;
         this.restaurantRepository = restaurantRepository;
         this.orderAuditRepository = orderAuditRepository;
@@ -50,7 +58,6 @@ public class StatusTransitionService {
         this.restClient = RestClient.builder().requestFactory(factory).build();
     }
 
-    @Transactional
     public OrderService.OrderSummaryResponse transition(
             String orderId, String targetStatusRaw, String reason,
             String actorId, String actorRole, String requestId) {
@@ -62,6 +69,14 @@ public class StatusTransitionService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid status: " + targetStatusRaw);
         }
 
+        boolean riderConfirmed = "RIDER".equals(actorRole) && confirmAssignedRider(orderId, target, actorId);
+        return transactionTemplate.execute(status ->
+                applyTransition(orderId, target, reason, actorId, actorRole, riderConfirmed, requestId));
+    }
+
+    private OrderService.OrderSummaryResponse applyTransition(
+            String orderId, OrderStatus target, String reason,
+            String actorId, String actorRole, boolean riderConfirmed, String requestId) {
         Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
 
@@ -73,7 +88,7 @@ public class StatusTransitionService {
         if (target == OrderStatus.CANCELLED) {
             handleCancel(order, current, reason, actorId, actorRole, requestId);
         } else {
-            handleForwardTransition(order, current, target, reason, actorId, actorRole, requestId);
+            handleForwardTransition(order, current, target, reason, actorId, actorRole, riderConfirmed, requestId);
         }
 
         orderRepository.save(order);
@@ -121,7 +136,8 @@ public class StatusTransitionService {
     }
 
     private void handleForwardTransition(Order order, OrderStatus current, OrderStatus target,
-                                         String reason, String actorId, String actorRole, String requestId) {
+                                         String reason, String actorId, String actorRole, boolean riderConfirmed,
+                                         String requestId) {
         boolean isValidStep = switch (current) {
             case PLACED -> target == OrderStatus.ACCEPTED;
             case ACCEPTED -> target == OrderStatus.READY;
@@ -153,7 +169,12 @@ public class StatusTransitionService {
                     if (!"RIDER".equals(actorRole)) {
                         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only assigned rider or admin can transition to " + target);
                     }
-                    verifyAssignedRider(order, actorId);
+                    if (!actorId.equals(order.getAssignedRiderId())) {
+                        if (!riderConfirmed) {
+                            throw new ResponseStatusException(HttpStatus.CONFLICT, "Order changed during the request; try again");
+                        }
+                        order.setAssignedRiderId(actorId);
+                    }
                 }
             }
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported target status");
@@ -187,30 +208,41 @@ public class StatusTransitionService {
         }
     }
 
-    private void verifyAssignedRider(Order order, String riderId) {
+    /**
+     * Checks the rider before the transaction, so a slow Dispatch never holds the order row lock. The answer stays
+     * valid: an assignment only ends when the order is cancelled or delivered, which the transaction checks.
+     */
+    private boolean confirmAssignedRider(String orderId, OrderStatus target, String riderId) {
+        OrderStatus required = switch (target) {
+            case PICKED_UP -> OrderStatus.READY;
+            case DELIVERED -> OrderStatus.PICKED_UP;
+            default -> null;
+        };
+        // A projection, not the entity: a cached entity would hide newer changes from the locking read.
+        OrderRepository.RiderCheck order = orderRepository.findRiderCheck(orderId).orElse(null);
+        if (order == null || order.getStatus() != required) {
+            return false; // The transaction reports the precise error
+        }
         if (riderId.equals(order.getAssignedRiderId())) {
-            return;
+            return true;
         }
         try {
             String token = serviceTokenProvider.issueServiceToken("assignment:read");
             @SuppressWarnings("unchecked")
             Map<String, Object> resp = restClient.get()
-                    .uri("http://dispatch:8080/internal/orders/{id}/assignment", order.getId())
+                    .uri(dispatchBaseUrl + "/internal/orders/{id}/assignment", orderId)
                     .header("Authorization", "Bearer " + token)
                     .retrieve()
                     .body(Map.class);
             if (resp != null && riderId.equals(resp.get("rider_id"))) {
-                order.setAssignedRiderId(riderId);
-                return;
+                return true;
             }
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Rider is not assigned to this order");
         } catch (HttpClientErrorException.NotFound e) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No active rider assignment for this order");
-        } catch (ResponseStatusException e) {
-            throw e;
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Dispatch unavailable for assignment check");
         }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Rider is not assigned to this order");
     }
 
     private boolean isRestaurantOwner(String restaurantId, String actorId) {

@@ -69,13 +69,14 @@ services:
     environment:
       SERVER_PORT: 8080
       JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:8080}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-change_me_redis}
       TRUST_X_FORWARDED_FOR: ${TRUST_X_FORWARDED_FOR:-false}
     volumes:
-      - ./secrets:/run/secrets:ro
+      - ./secrets/user_jwt_public.pem:/run/secrets/user_jwt_public.pem:ro
     depends_on:
       auth:
         condition: service_started
@@ -102,12 +103,12 @@ services:
       SPRING_DATASOURCE_USERNAME: ${AUTH_DB_USER:-auth_user}
       SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD:-change_me_auth_db}
       JWT_USER_PRIVATE_KEY_PATH: ${JWT_USER_PRIVATE_KEY_PATH:-/run/secrets/user_jwt_private.pem}
-      JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
       SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       EVAL_ENABLED: ${EVAL_ENABLED:-false}
     volumes:
-      - ./secrets:/run/secrets:ro
+      - ./secrets/user_jwt_private.pem:/run/secrets/user_jwt_private.pem:ro
+      - ./secrets/service_jwt_private.pem:/run/secrets/service_jwt_private.pem:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -139,7 +140,9 @@ services:
       SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
       SERVICE_JWT_PUBLIC_KEY_PATH: ${SERVICE_JWT_PUBLIC_KEY_PATH:-/run/secrets/service_jwt_public.pem}
     volumes:
-      - ./secrets:/run/secrets:ro
+      - ./secrets/user_jwt_public.pem:/run/secrets/user_jwt_public.pem:ro
+      - ./secrets/service_jwt_private.pem:/run/secrets/service_jwt_private.pem:ro
+      - ./secrets/service_jwt_public.pem:/run/secrets/service_jwt_public.pem:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -172,11 +175,12 @@ services:
       RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
       RABBITMQ_USER: ${RABBITMQ_USER:-tomato_mq}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
+      DISPATCH_BATCH_TOLERANCE_KM: ${DISPATCH_BATCH_TOLERANCE_KM:-0.3}
       JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
-      SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
       SERVICE_JWT_PUBLIC_KEY_PATH: ${SERVICE_JWT_PUBLIC_KEY_PATH:-/run/secrets/service_jwt_public.pem}
     volumes:
-      - ./secrets:/run/secrets:ro
+      - ./secrets/user_jwt_public.pem:/run/secrets/user_jwt_public.pem:ro
+      - ./secrets/service_jwt_public.pem:/run/secrets/service_jwt_public.pem:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -212,7 +216,8 @@ services:
       SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
       SERVICE_JWT_PUBLIC_KEY_PATH: ${SERVICE_JWT_PUBLIC_KEY_PATH:-/run/secrets/service_jwt_public.pem}
     volumes:
-      - ./secrets:/run/secrets:ro
+      - ./secrets/service_jwt_private.pem:/run/secrets/service_jwt_private.pem:ro
+      - ./secrets/service_jwt_public.pem:/run/secrets/service_jwt_public.pem:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -252,7 +257,9 @@ services:
       ETA_ROAD_FACTOR: ${ETA_ROAD_FACTOR:-1.4}
       ETA_BUFFER_MIN: ${ETA_BUFFER_MIN:-2}
     volumes:
-      - ./secrets:/run/secrets:ro
+      - ./secrets/user_jwt_public.pem:/run/secrets/user_jwt_public.pem:ro
+      - ./secrets/service_jwt_private.pem:/run/secrets/service_jwt_private.pem:ro
+      - ./secrets/service_jwt_public.pem:/run/secrets/service_jwt_public.pem:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -282,7 +289,8 @@ services:
       JWT_USER_PUBLIC_KEY_PATH: ${JWT_USER_PUBLIC_KEY_PATH:-/run/secrets/user_jwt_public.pem}
       SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
     volumes:
-      - ./secrets:/run/secrets:ro
+      - ./secrets/user_jwt_public.pem:/run/secrets/user_jwt_public.pem:ro
+      - ./secrets/service_jwt_private.pem:/run/secrets/service_jwt_private.pem:ro
     depends_on:
       order:
         condition: service_started

@@ -7,6 +7,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class GatewaySecurityTest {
 
@@ -60,5 +62,41 @@ class GatewaySecurityTest {
         webTestClient.get().uri("/docs")
                 .exchange()
                 .expectStatus().isOk();
+    }
+
+    @Test
+    void browserPreflightWorksForAllowedOriginsOnly() {
+        webTestClient.options().uri("/api/orders")
+                .header("Origin", "http://localhost:3000")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "authorization,idempotency-key,content-type")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:3000");
+        webTestClient.options().uri("/api/orders")
+                .header("Origin", "https://evil.example")
+                .header("Access-Control-Request-Method", "POST")
+                .exchange()
+                .expectStatus().isForbidden();
+    }
+
+    @Test
+    void errorsAreReadableByAllowedOrigins() {
+        webTestClient.get().uri("/api/orders/order_123")
+                .header("Origin", "http://localhost:3000")
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:3000");
+    }
+
+    @Test
+    void missingKeyFileStopsStartup() {
+        String property = "tomato.generate-missing-keys";
+        String previous = System.clearProperty(property);
+        try {
+            assertThrows(IllegalStateException.class, () -> new JwtAuthFilter("/nonexistent.pem", null));
+        } finally {
+            if (previous != null) System.setProperty(property, previous);
+        }
     }
 }
