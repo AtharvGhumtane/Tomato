@@ -7,6 +7,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -55,6 +57,20 @@ class GatewaySecurityTest {
                 .header("Authorization", "Bearer invalid.tampered.token")
                 .exchange()
                 .expectStatus().isUnauthorized();
+    }
+
+    @Test
+    void signUpAndGoogleLoginNeedNoTokenButProfilesDo() {
+        for (String path : List.of("/api/auth/signup", "/api/auth/google/finish")) {
+            // The services are not running here, so passing the filter ends in a gateway error instead of 401
+            webTestClient.post().uri(path).exchange().expectStatus().is5xxServerError();
+        }
+        for (String path : List.of("/api/auth/me", "/api/admin/applications", "/api/restaurants/mine")) {
+            webTestClient.get().uri(path).exchange().expectStatus().isUnauthorized();
+        }
+        for (String path : List.of("/api/auth/roles", "/api/auth/switch", "/api/auth/me/password", "/api/orders/o1/review")) {
+            webTestClient.post().uri(path).exchange().expectStatus().isUnauthorized();
+        }
     }
 
     @Test

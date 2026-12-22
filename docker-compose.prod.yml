@@ -69,7 +69,9 @@ services:
 
   auth:
     <<: *java
-    environment: *java-options
+    environment:
+      <<: *java-options
+      WEB_BASE_URL: https://${DOMAIN}
   order:
     <<: *java
     environment: *java-options

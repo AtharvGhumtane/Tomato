@@ -24,6 +24,10 @@ public class Restaurant {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** Orders must match the menu. Evaluation restaurants have no menu and accept the prices they are sent. */
+    @Column(name = "menu_required", nullable = false)
+    private boolean menuRequired = false;
+
     protected Restaurant() {}
 
     public Restaurant(String id, String ownerIdentityId, String name, double pickupLat, double pickupLng, boolean active) {
@@ -41,4 +45,6 @@ public class Restaurant {
     public double getPickupLat() { return pickupLat; }
     public double getPickupLng() { return pickupLng; }
     public boolean isActive() { return active; }
+    public boolean isMenuRequired() { return menuRequired; }
+    public void requireMenu() { this.menuRequired = true; }
 }

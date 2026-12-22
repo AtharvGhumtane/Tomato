@@ -34,6 +34,7 @@ public class OrderService {
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbcTemplate;
     private final ServiceTokenProvider serviceTokenProvider;
+    private final MenuService menuService;
     private final RestClient restClient;
 
     public OrderService(
@@ -45,7 +46,8 @@ public class OrderService {
             OutboxRepository outboxRepository,
             ObjectMapper objectMapper,
             JdbcTemplate jdbcTemplate,
-            ServiceTokenProvider serviceTokenProvider) {
+            ServiceTokenProvider serviceTokenProvider,
+            MenuService menuService) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.restaurantRepository = restaurantRepository;
@@ -55,6 +57,7 @@ public class OrderService {
         this.objectMapper = objectMapper;
         this.jdbcTemplate = jdbcTemplate;
         this.serviceTokenProvider = serviceTokenProvider;
+        this.menuService = menuService;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(500);
         factory.setReadTimeout(2000);
@@ -119,6 +122,9 @@ public class OrderService {
         Restaurant restaurant = restaurantRepository.findById(req.restaurant_id())
                 .filter(Restaurant::isActive)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurant not found or inactive"));
+        if (restaurant.isMenuRequired()) {
+            menuService.checkItems(restaurant.getId(), req.items());
+        }
 
         long total = 0L;
         List<OrderItem> items = new ArrayList<>();

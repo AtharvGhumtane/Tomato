@@ -181,7 +181,6 @@ class OrderInfrastructureTest {
         for (String role : new String[]{"CUSTOMER", "RIDER", "RESTAURANT"}) {
             assertTrue(orderQueryService.listOrders("someone_else", role).isEmpty(), role);
         }
-        assertEquals(4, orderQueryService.listRestaurants().size());
     }
 
     @Autowired

@@ -1,5 +1,6 @@
 package com.tomato.order;
 
+import com.tomato.order.application.MenuService;
 import com.tomato.order.application.OrderService;
 import com.tomato.order.application.PaymentApplyService;
 import com.tomato.order.application.StatusTransitionService;
@@ -76,7 +77,7 @@ class OrderPhase3Test {
         ObjectMapper mapper = new ObjectMapper();
         orderService = new OrderService(orderRepository, orderItemRepository, restaurantRepository,
                 requestKeyRepository, orderAuditRepository, outboxRepository, mapper,
-                mock(JdbcTemplate.class), new ServiceTokenProvider("/nonexistent"));
+                mock(JdbcTemplate.class), new ServiceTokenProvider("/nonexistent"), mock(MenuService.class));
         paymentApplyService = new PaymentApplyService(orderRepository, paymentApplicationRepository,
                 orderAuditRepository, outboxRepository, mapper);
         statusTransitionService = new StatusTransitionService(orderRepository, restaurantRepository,

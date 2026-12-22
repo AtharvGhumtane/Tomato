@@ -105,6 +105,9 @@ services:
       JWT_USER_PRIVATE_KEY_PATH: ${JWT_USER_PRIVATE_KEY_PATH:-/run/secrets/user_jwt_private.pem}
       SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:3000}
       EVAL_ENABLED: ${EVAL_ENABLED:-false}
     volumes:
       - ./secrets/user_jwt_private.pem:/run/secrets/user_jwt_private.pem:ro

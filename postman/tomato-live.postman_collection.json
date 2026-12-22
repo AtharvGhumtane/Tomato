@@ -75,7 +75,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\"restaurant_id\":\"restaurant_demo\",\"items\":[{\"name\":\"Tomato meal\",\"quantity\":2,\"unit_price\":250}],\"delivery_address\":{\"lat\":19.08,\"lng\":72.88}}"
+          "raw": "{\"restaurant_id\":\"restaurant_demo\",\"items\":[{\"name\":\"Everyday tiffin\",\"quantity\":2,\"unit_price\":180}],\"delivery_address\":{\"lat\":19.08,\"lng\":72.88}}"
         },
         "url": "{{baseUrl}}/api/orders"
       }
@@ -91,7 +91,7 @@
               "const orderId = pm.collectionVariables.get('orderId');",
               "const eventId = pm.collectionVariables.get('webhookEventId');",
               "const secret = pm.collectionVariables.get('webhookSecret');",
-              "const body = JSON.stringify({ id: eventId, type: 'payment.succeeded', data: { order_id: orderId, amount: 500 } });",
+              "const body = JSON.stringify({ id: eventId, type: 'payment.succeeded', data: { order_id: orderId, amount: 360 } });",
               "pm.request.body.raw = body;",
               "const sig = CryptoJS.HmacSHA256(t + '.' + body, secret).toString(CryptoJS.enc.Hex);",
               "pm.collectionVariables.set('webhookSignature', 't=' + t + ',v1=' + sig);"

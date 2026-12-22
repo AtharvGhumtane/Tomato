@@ -27,9 +27,17 @@ Seven backend services and a web app on a private Docker network. PostgreSQL has
 
 ### Bonus features
 
-- **Rate limiting:** per user, or per IP for login. Over the limit returns `429` with `Retry-After`.
+- **Rate limiting:** per user, or per IP for login and sign-up. Over the limit returns `429` with `Retry-After`.
 - **Surge-aware assignment:** when an area has more waiting orders than free riders, the search widens from 10 to 15 km and the longest-waiting order goes first. Admins can see it at `GET /api/admin/dispatch/surge`.
 - **Batching:** a rider still on the way to collect one order can get a second if both trips fit together.
+
+### Accounts and restaurants
+
+- **Sign-up:** one account per email. Customers can order at once; restaurants and riders work after an admin approves them. Admins cannot sign up.
+- **Several roles:** a rider who also orders food uses the same account. Each role has its own id, so the histories stay separate, and switching role returns a new token.
+- **Google login:** OAuth 2.0 authorization code flow with PKCE. If the email already has an account, its password is asked once before linking, because emails are not verified at sign-up. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to turn it on.
+- **Menus:** owners edit their dishes and mark them sold out. The server checks every order against the menu and its prices. Evaluation restaurants have no menu and accept the prices they are sent.
+- **Search and reviews:** search by restaurant or dish, vegetarian only, sorted by name, rating or distance. A delivered order can be reviewed once, and admins can hide a review.
 
 ## Run locally
 

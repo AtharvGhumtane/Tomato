@@ -2,6 +2,7 @@ package com.tomato.dispatch.api;
 
 import com.tomato.dispatch.application.DispatchService;
 import com.tomato.dispatch.application.LocationService;
+import com.tomato.dispatch.persistence.RiderRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
@@ -20,10 +21,13 @@ public class RiderController {
 
     private final LocationService locationService;
     private final DispatchService dispatchService;
+    private final RiderRepository riderRepository;
 
-    public RiderController(LocationService locationService, DispatchService dispatchService) {
+    public RiderController(LocationService locationService, DispatchService dispatchService,
+                           RiderRepository riderRepository) {
         this.locationService = locationService;
         this.dispatchService = dispatchService;
+        this.riderRepository = riderRepository;
     }
 
     public record LocationRequest(
@@ -37,6 +41,9 @@ public class RiderController {
             @Valid @RequestBody LocationRequest req,
             HttpServletRequest httpReq) {
         requireSameRider(id, httpReq);
+        if (!riderRepository.existsById(id)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This rider is not approved yet");
+        }
         Instant receivedAt = locationService.recordLocation(id, req.lat(), req.lng());
         return Map.of("rider_id", id, "received_at", receivedAt.toString());
     }

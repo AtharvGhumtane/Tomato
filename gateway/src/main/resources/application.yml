@@ -95,6 +95,101 @@ spring:
               predicates:
                 - Path=/api/admin/orders/{id}/delay-category
                 - Method=GET
+            - id: auth-signup
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/signup
+                - Method=POST
+            - id: auth-me
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/me
+                - Method=GET
+            - id: auth-rename
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/me
+                - Method=POST
+            - id: auth-password
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/me/password
+                - Method=POST
+            - id: auth-roles
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/roles
+                - Method=POST
+            - id: auth-switch
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/switch
+                - Method=POST
+            - id: google-status
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/google
+                - Method=GET
+            - id: google-start
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/google/start
+                - Method=GET
+            - id: google-callback
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/google/callback
+                - Method=GET
+            - id: google-finish
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/auth/google/finish
+                - Method=POST
+            - id: admin-applications
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/admin/applications
+                - Method=GET
+            - id: admin-application-decision
+              uri: http://auth:8080
+              predicates:
+                - Path=/api/admin/applications/{id}/decision
+                - Method=POST
+            - id: restaurants-mine
+              uri: http://order:8080
+              predicates:
+                - Path=/api/restaurants/mine
+                - Method=GET
+            - id: menu-add
+              uri: http://order:8080
+              predicates:
+                - Path=/api/restaurants/{id}/menu
+                - Method=POST
+            - id: menu-update
+              uri: http://order:8080
+              predicates:
+                - Path=/api/restaurants/{id}/menu/{dishId}
+                - Method=PUT
+            - id: menu-remove
+              uri: http://order:8080
+              predicates:
+                - Path=/api/restaurants/{id}/menu/{dishId}
+                - Method=DELETE
+            - id: reviews-list
+              uri: http://order:8080
+              predicates:
+                - Path=/api/restaurants/{id}/reviews
+                - Method=GET
+            - id: review-create
+              uri: http://order:8080
+              predicates:
+                - Path=/api/orders/{id}/review
+                - Method=POST
+            - id: admin-review-visibility
+              uri: http://order:8080
+              predicates:
+                - Path=/api/admin/reviews/{id}/visibility
+                - Method=POST
 
 springdoc:
   api-docs:

@@ -29,7 +29,7 @@ public class CorsConfig {
                 .map(origin -> origin.strip().replaceAll("/+$", ""))
                 .filter(origin -> !origin.isEmpty())
                 .distinct().toList());
-        config.setAllowedMethods(List.of("GET", "POST"));
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE"));
         config.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "Idempotency-Key",
                 "X-Request-Id", "X-Signature", "Last-Event-ID", HttpHeaders.CACHE_CONTROL));
         config.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER, "X-Request-Id"));

@@ -8,12 +8,9 @@ import com.tomato.auth.persistence.EvalActorRepository;
 import com.tomato.auth.persistence.EvalBatchRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
@@ -32,7 +29,7 @@ public class EvalProvisioningService {
     private final EvalBatchRepository batchRepository;
     private final EvalActorRepository actorRepository;
     private final TokenService tokenService;
-    private final RestClient restClient;
+    private final PartnerClient partnerClient;
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
 
@@ -40,18 +37,15 @@ public class EvalProvisioningService {
             EvalBatchRepository batchRepository,
             EvalActorRepository actorRepository,
             TokenService tokenService,
+            PartnerClient partnerClient,
             JdbcTemplate jdbcTemplate,
             PlatformTransactionManager transactionManager) {
         this.batchRepository = batchRepository;
         this.actorRepository = actorRepository;
         this.tokenService = tokenService;
+        this.partnerClient = partnerClient;
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
-
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(500);
-        factory.setReadTimeout(2000);
-        this.restClient = RestClient.builder().requestFactory(factory).build();
     }
 
     public EvalActorsResponse provision(String idempotencyKey, EvalActorsRequest req) {
@@ -106,9 +100,9 @@ public class EvalProvisioningService {
             double lat = clampLat(req.near().lat() + (actor.getOrdinal() % 10) * 0.001);
             double lng = clampLng(req.near().lng() + (actor.getOrdinal() / 10) * 0.001);
             if (role == Role.RESTAURANT) {
-                callOrderProvision(serviceToken, id, "Eval Restaurant " + actor.getOrdinal(), lat, lng);
+                partnerClient.createRestaurant(serviceToken, id, "Eval Restaurant " + actor.getOrdinal(), lat, lng, false);
             } else if (role == Role.RIDER) {
-                callDispatchProvision(serviceToken, id, req.rider_capacity(), lat, lng);
+                partnerClient.createOnlineRider(serviceToken, id, req.rider_capacity(), lat, lng);
             }
             jdbcTemplate.update("UPDATE eval_actor SET provisioned = TRUE WHERE identity_id = ?", id);
         }
@@ -193,34 +187,6 @@ public class EvalProvisioningService {
             batch.setStatus(status);
             batchRepository.save(batch);
         });
-    }
-
-    private void callOrderProvision(String serviceToken, String id, String name, double lat, double lng) {
-        try {
-            restClient.post()
-                    .uri("http://order:8080/internal/restaurants")
-                    .header("Authorization", "Bearer " + serviceToken)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("id", id, "owner_identity_id", id, "name", name, "pickup_lat", lat, "pickup_lng", lng))
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Order provisioning unavailable");
-        }
-    }
-
-    private void callDispatchProvision(String serviceToken, String id, int capacity, double lat, double lng) {
-        try {
-            restClient.post()
-                    .uri("http://dispatch:8080/internal/riders")
-                    .header("Authorization", "Bearer " + serviceToken)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("id", id, "capacity", capacity, "lat", lat, "lng", lng))
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Dispatch provisioning unavailable");
-        }
     }
 
     private double clampLat(double lat) { return Math.max(-90.0, Math.min(90.0, lat)); }

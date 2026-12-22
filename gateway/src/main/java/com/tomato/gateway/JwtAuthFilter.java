@@ -27,6 +27,8 @@ public class JwtAuthFilter implements WebFilter, Ordered {
 
     private static final List<String> PUBLIC_PATHS = List.of(
             "/api/auth/login",
+            "/api/auth/signup",
+            "/api/auth/google",
             "/api/eval/actors",
             "/api/payments/webhook",
             "/docs",

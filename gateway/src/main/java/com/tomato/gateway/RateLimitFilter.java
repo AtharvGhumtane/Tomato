@@ -103,7 +103,7 @@ public class RateLimitFilter implements WebFilter, Ordered {
     }
 
     private static Policy policyFor(String path) {
-        if (path.startsWith("/api/auth/login")) {
+        if (path.startsWith("/api/auth/")) { // Everything that checks or sets a password, or creates accounts
             return LOGIN;
         }
         if (path.startsWith("/api/eval/")) {

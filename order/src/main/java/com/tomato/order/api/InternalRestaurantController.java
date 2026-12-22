@@ -29,7 +29,8 @@ public class InternalRestaurantController {
             @NotBlank String owner_identity_id,
             @NotBlank String name,
             @DecimalMin("-90.0") @DecimalMax("90.0") double pickup_lat,
-            @DecimalMin("-180.0") @DecimalMax("180.0") double pickup_lng) {}
+            @DecimalMin("-180.0") @DecimalMax("180.0") double pickup_lng,
+            boolean menu_required) {}
 
     @PostMapping
     @Transactional
@@ -46,8 +47,12 @@ public class InternalRestaurantController {
             return Map.of("id", r.getId(), "created", true);
         }
 
-        Restaurant saved = restaurantRepository.save(new Restaurant(
-                req.id(), req.owner_identity_id(), req.name(), req.pickup_lat(), req.pickup_lng(), true));
-        return Map.of("id", saved.getId(), "created", true);
+        Restaurant restaurant = new Restaurant(
+                req.id(), req.owner_identity_id(), req.name(), req.pickup_lat(), req.pickup_lng(), true);
+        if (req.menu_required()) {
+            restaurant.requireMenu();
+        }
+        restaurantRepository.save(restaurant);
+        return Map.of("id", restaurant.getId(), "created", true);
     }
 }

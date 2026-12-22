@@ -1,6 +1,8 @@
 package com.tomato.dispatch;
 
 import com.tomato.dispatch.application.DispatchService;
+import com.tomato.dispatch.api.InternalRiderController;
+import com.tomato.dispatch.api.RiderController;
 import com.tomato.dispatch.application.LocationService;
 import com.tomato.dispatch.application.SlotAudit;
 import com.tomato.dispatch.application.SurgeMonitor;
@@ -11,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
@@ -21,6 +24,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -282,6 +286,35 @@ class DispatchRaceTest {
 
         assertEquals(List.of("waiting"), dispatchService.claimDueSearchingJobs(10));
     }
+
+    @Test
+    void approvedRidersComeOnlineOnlyByReportingTheirLocation() {
+        MockHttpServletRequest asRider = new MockHttpServletRequest();
+        asRider.setAttribute("actorId", "r_new");
+        asRider.setAttribute("actorRole", "RIDER");
+        var here = new RiderController.LocationRequest(19.076, 72.8777, null);
+        ResponseStatusException notApproved = assertThrows(ResponseStatusException.class,
+                () -> riderController.updateLocation("r_new", here, asRider));
+        assertEquals(403, notApproved.getStatusCode().value());
+        assertTrue(locationService.onlineRiderPositions().isEmpty());
+
+        var approval = new InternalRiderController.ProvisionRiderRequest("r_new", 2, null, null);
+        internalRiderController.provision(approval);
+        internalRiderController.provision(approval);
+        assertTrue(locationService.onlineRiderPositions().isEmpty(), "Approval alone must not bring a rider online");
+
+        riderController.updateLocation("r_new", here, asRider);
+        assertEquals(Set.of("r_new"), locationService.onlineRiderPositions().keySet());
+
+        internalRiderController.provision(new InternalRiderController.ProvisionRiderRequest("r_eval", 2, 19.076, 72.8777));
+        assertEquals(Set.of("r_new", "r_eval"), locationService.onlineRiderPositions().keySet());
+    }
+
+    @Autowired
+    private RiderController riderController;
+
+    @Autowired
+    private InternalRiderController internalRiderController;
 
     @Test
     void slotAuditFindsOnlyWrongCounters() {
