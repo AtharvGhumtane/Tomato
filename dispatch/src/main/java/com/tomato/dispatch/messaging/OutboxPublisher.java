@@ -13,12 +13,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 @Component
 public class OutboxPublisher {
 
+    /** Informational events that no service consumes yet; having no bound queue is normal for these. */
+    private static final Set<String> CONSUMER_OPTIONAL = Set.of(
+            "dispatch.offer.created", "dispatch.offer.expired", "dispatch.rider.released");
     private static final int MAX_PUBLISH_ATTEMPTS = 5;
     private static final long CONFIRM_TIMEOUT_SECONDS = 5;
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
@@ -87,7 +91,7 @@ public class OutboxPublisher {
         if (!confirm.ack()) {
             throw new IllegalStateException("RabbitMQ rejected publish: " + confirm.reason());
         }
-        if (correlationData.getReturned() != null) {
+        if (correlationData.getReturned() != null && !CONSUMER_OPTIONAL.contains(routingKey)) {
             throw new IllegalStateException("RabbitMQ returned unroutable message");
         }
     }

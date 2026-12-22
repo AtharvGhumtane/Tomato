@@ -7,6 +7,9 @@ import com.tomato.payment.domain.WebhookEvent;
 import com.tomato.payment.persistence.OutboxRepository;
 import com.tomato.payment.persistence.PaymentRepository;
 import com.tomato.payment.persistence.WebhookEventRepository;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -33,6 +36,8 @@ public class WebhookService {
     private final ServiceTokenProvider serviceTokenProvider;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
+    private final JdbcTemplate jdbcTemplate;
+    private final String orderBaseUrl;
     private final TransactionTemplate transactionTemplate;
 
     public WebhookService(
@@ -42,7 +47,11 @@ public class WebhookService {
             OutboxRepository outboxRepository,
             ServiceTokenProvider serviceTokenProvider,
             ObjectMapper objectMapper,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            JdbcTemplate jdbcTemplate,
+            @Value("${ORDER_BASE_URL:http://order:8080}") String orderBaseUrl) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.orderBaseUrl = orderBaseUrl;
         this.signatureVerifier = signatureVerifier;
         this.webhookEventRepository = webhookEventRepository;
         this.paymentRepository = paymentRepository;
@@ -99,16 +108,21 @@ public class WebhookService {
     private void recordInitial(String providerEventId, String bodyHash, String orderId,
                                long amount, String eventType, String corrId) {
         transactionTemplate.executeWithoutResult(status -> {
-            Optional<WebhookEvent> existing = webhookEventRepository.findById(providerEventId);
-            if (existing.isPresent()) {
-                if (!existing.get().getBodyHash().equals(bodyHash)) {
+            // A concurrent replay blocks here until the first delivery commits, then sees the conflict.
+            int inserted = jdbcTemplate.update("""
+                    INSERT INTO webhook_event(provider_event_id, body_hash, order_id, amount, event_type, state)
+                    VALUES (?, ?, ?, ?, ?, 'PENDING_APPLY')
+                    ON CONFLICT (provider_event_id) DO NOTHING
+                    """, providerEventId, bodyHash, orderId, amount, eventType);
+            if (inserted == 0) {
+                String storedHash = jdbcTemplate.queryForObject(
+                        "SELECT body_hash FROM webhook_event WHERE provider_event_id = ?", String.class, providerEventId);
+                if (!bodyHash.equals(storedHash)) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "Webhook event ID reused with altered body");
                 }
                 return;
             }
 
-            webhookEventRepository.save(new WebhookEvent(
-                    providerEventId, bodyHash, orderId, amount, eventType, WebhookEvent.State.PENDING_APPLY));
             paymentRepository.save(new Payment(
                     "pay_" + UUID.randomUUID(), providerEventId, orderId, amount, WebhookEvent.State.PENDING_APPLY));
 
@@ -142,7 +156,7 @@ public class WebhookService {
         try {
             String token = serviceTokenProvider.issueServiceToken("payment:apply");
             Map<String, Object> resp = restClient.post()
-                    .uri("http://order:8080/internal/payments/apply")
+                    .uri(orderBaseUrl + "/internal/payments/apply")
                     .header("Authorization", "Bearer " + token)
                     .header("X-Request-Id", corrId)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -159,6 +173,10 @@ public class WebhookService {
             return String.valueOf(resp.get("outcome"));
         } catch (ResponseStatusException e) {
             throw e;
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found for payment");
+        } catch (HttpClientErrorException.Conflict e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Payment event conflicts with one already applied");
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Order service unavailable during payment apply");
         }

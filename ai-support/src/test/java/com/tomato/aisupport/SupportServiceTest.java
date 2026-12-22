@@ -156,7 +156,7 @@ class SupportServiceTest {
 
         assertNull(response.order_id());
         assertTrue(response.sources().isEmpty());
-        assertTrue(response.answer().contains("include an order_id"));
+        assertTrue(response.answer().contains("include your order_id"));
         verifyNoInteractions(client);
     }
 
