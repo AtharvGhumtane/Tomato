@@ -9,7 +9,7 @@ COPY payment/pom.xml payment/
 COPY tracking/pom.xml tracking/
 COPY ai-support/pom.xml ai-support/
 COPY auth/src auth/src
-RUN --mount=type=cache,target=/root/.m2 mvn -pl auth -am clean package -DskipTests
+RUN --mount=type=cache,target=/root/.m2,sharing=locked mvn -B -ntp -pl auth -am clean package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
