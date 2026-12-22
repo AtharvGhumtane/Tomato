@@ -23,7 +23,7 @@ Seven backend services and a web app on a private Docker network. PostgreSQL has
 - **No lost events:** events are saved in an outbox in the same transaction as the change, then published with broker confirmation. Consumers ignore duplicates.
 - **Failed messages:** retried after 5 seconds, 30 seconds and 5 minutes, then moved to `<service>.dlq`.
 - **Self-check:** Dispatch compares rider slot counters with real offers and orders every minute and logs `SLOT_MISMATCH` if they differ.
-- **AI answers:** an answer that contradicts the real status or invents a time is replaced by one built from verified data. The same happens when Gemini is slow or has no key.
+- **AI answers:** an answer that contradicts the real status or invents a time is replaced by one built from verified data. The same happens when Gemini has no key or does not answer within 8 seconds, including a second try.
 
 ### Bonus features
 

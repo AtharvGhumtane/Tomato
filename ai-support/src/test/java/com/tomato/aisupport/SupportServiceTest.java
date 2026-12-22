@@ -1,5 +1,6 @@
 package com.tomato.aisupport;
 
+import com.google.genai.errors.ApiException;
 import com.tomato.aisupport.application.BackendDataClient;
 import com.tomato.aisupport.application.DelayClassifier;
 import com.tomato.aisupport.application.OrderSupportTools;
@@ -10,8 +11,11 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -183,18 +187,80 @@ class SupportServiceTest {
         assertEquals("It is accepted but has not been picked up yet.", askModel("It is accepted but has not been picked up yet."));
     }
 
+    @Test
+    void slowOrFailedModelCallIsTriedOnceMore() {
+        AtomicInteger slowCalls = new AtomicInteger();
+        assertEquals("It is accepted.", askModel(2, () -> {
+            if (slowCalls.incrementAndGet() == 1) {
+                Thread.sleep(10_000);
+            }
+            return "It is accepted.";
+        }));
+        AtomicInteger failedCalls = new AtomicInteger();
+        assertEquals("It is accepted.", askModel(5, () -> {
+            if (failedCalls.incrementAndGet() == 1) {
+                throw new IllegalStateException("503");
+            }
+            return "It is accepted.";
+        }));
+        assertEquals(2, slowCalls.get());
+        assertEquals(2, failedCalls.get());
+    }
+
+    @Test
+    void firstModelCallStillWinsWhenItFinishesBeforeTheSecond() {
+        AtomicInteger calls = new AtomicInteger();
+        assertEquals("It is accepted, first.", askModel(4, () -> {
+            boolean first = calls.incrementAndGet() == 1;
+            Thread.sleep(first ? 2_500 : 10_000);
+            return first ? "It is accepted, first." : "It is accepted, second.";
+        }));
+        assertEquals(2, calls.get());
+    }
+
+    @Test
+    void modelThatNeverAnswersIsStoppedAtTheTimeLimit() {
+        AtomicInteger calls = new AtomicInteger();
+        String answer = assertTimeout(Duration.ofSeconds(8), () -> askModel(2, () -> {
+            calls.incrementAndGet();
+            Thread.sleep(10_000);
+            return "It is accepted.";
+        }));
+        assertEquals("Rejected", answer);
+        assertEquals(2, calls.get());
+    }
+
+    @Test
+    void usedUpQuotaIsNotTriedAgain() {
+        AtomicInteger calls = new AtomicInteger();
+        assertEquals("Rejected", askModel(5, () -> {
+            calls.incrementAndGet();
+            throw new RuntimeException(new ApiException(429, "RESOURCE_EXHAUSTED", "Quota exceeded"));
+        }));
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void boldMarksAreRemovedFromModelAnswer() {
+        assertEquals("Your order is ACCEPTED.", askModel("Your order is **ACCEPTED**."));
+    }
+
     private String askModel(String modelAnswer) {
+        return askModel(5, () -> modelAnswer);
+    }
+
+    private String askModel(long timeoutSeconds, Callable<String> model) {
         BackendDataClient client = mock(BackendDataClient.class);
         when(client.fetchOrderContext("order_3", "Bearer tok")).thenReturn(Map.of(
                 "id", "order_3", "status", "ACCEPTED", "total", 400, "restaurant_id", "r1"));
         ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
-        when(chatClient.prompt().system(anyString()).user(anyString()).tools(any()).call().content()).thenReturn(modelAnswer);
+        when(chatClient.prompt().system(anyString()).user(anyString()).tools(any()).call().content()).thenAnswer(call -> model.call());
         ChatClient.Builder builder = mock(ChatClient.Builder.class);
         when(builder.build()).thenReturn(chatClient);
         @SuppressWarnings("unchecked")
         ObjectProvider<ChatClient.Builder> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(builder);
-        String answer = new SupportService(client, classifier, provider, "test-key", "m", 5)
+        String answer = new SupportService(client, classifier, provider, "test-key", "m", timeoutSeconds)
                 .ask("order_3", "Status?", "CUSTOMER", "Bearer tok").answer();
         return answer.contains("Generated directly from verified") ? "Rejected" : answer;
     }

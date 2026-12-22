@@ -6,12 +6,14 @@ spring:
   application:
     name: tomato-ai-support
   ai:
+    retry:
+      max-attempts: 0 # SupportService does its own second try
     google:
       genai:
         api-key: ${GEMINI_API_KEY:}
         chat:
           options:
-            model: ${GEMINI_MODEL:gemini-3.8-flash}
+            model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
             temperature: 0.2
             max-output-tokens: 512
 
