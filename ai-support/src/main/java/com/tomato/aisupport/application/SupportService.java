@@ -27,6 +27,12 @@ public class SupportService {
             Keep answers concise, helpful, and factual. Clearly note that any ETA is an estimate.
             """;
 
+    public static final String GENERAL_SYSTEM_PROMPT = """
+            You are Tomato Live's customer support assistant.
+            No specific order ID was provided, so do not claim or invent any order status, rider location, or ETA.
+            Answer general delivery/support policy questions concisely and politely, and ask for an order_id if order-specific details are needed.
+            """;
+
     private final BackendDataClient backendDataClient;
     private final DelayClassifier delayClassifier;
     private final ChatClient chatClient;
@@ -76,9 +82,7 @@ public class SupportService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "question is required");
         }
         if (orderId == null || orderId.isBlank()) {
-            return new SupportResponse(
-                    "Please include an order_id so I can look up authorized order and tracking information.",
-                    null, List.of(), Instant.now().toString());
+            return askGeneral(question);
         }
 
         // Always verify order ownership server-side BEFORE invoking the model or any tool.
@@ -139,6 +143,30 @@ public class SupportService {
                 String.valueOf(classification.get("category")),
                 String.valueOf(classification.get("evidence")),
                 String.valueOf(classification.get("asOf")));
+    }
+
+    private SupportResponse askGeneral(String question) {
+        String now = Instant.now().toString();
+        if (geminiConfigured) {
+            try {
+                CompletableFuture<String> future = CompletableFuture.supplyAsync(() ->
+                        chatClient.prompt()
+                                .system(GENERAL_SYSTEM_PROMPT)
+                                .user("Customer question (no order_id provided): " + question)
+                                .call()
+                                .content(), executor);
+                String aiAnswer = future.get(timeoutSeconds, TimeUnit.SECONDS);
+                if (aiAnswer != null && !aiAnswer.isBlank()) {
+                    return new SupportResponse(aiAnswer.trim(), null, List.of(), now);
+                }
+            } catch (Exception e) {
+                log.warn("Gemini general support call failed (model={}): {}; returning fallback.", geminiModel, e.getMessage());
+            }
+        }
+        String fallback = "No order_id was provided, so I cannot look up a specific order status, rider location, or ETA. "
+                + "Please include your order_id to check live order tracking or delay details."
+                + (geminiConfigured ? " (AI assistant temporarily unavailable.)" : " (AI assistant key is not configured.)");
+        return new SupportResponse(fallback, null, List.of(), now);
     }
 
     private SupportResponse buildGroundedFallback(String orderId, Map<String, Object> orderCtx, OrderSupportTools tools) {

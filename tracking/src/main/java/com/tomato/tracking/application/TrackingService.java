@@ -101,6 +101,9 @@ public class TrackingService {
                 INSERT INTO tracking_order(order_id, customer_id, status, order_version, rider_id, dropoff_lat, dropoff_lng, updated_at)
                 VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, clock_timestamp())
                 ON CONFLICT (order_id) DO UPDATE SET
+                    customer_id = COALESCE(tracking_order.customer_id, EXCLUDED.customer_id),
+                    dropoff_lat = COALESCE(tracking_order.dropoff_lat, EXCLUDED.dropoff_lat),
+                    dropoff_lng = COALESCE(tracking_order.dropoff_lng, EXCLUDED.dropoff_lng),
                     status = CASE WHEN EXCLUDED.order_version >= tracking_order.order_version THEN EXCLUDED.status ELSE tracking_order.status END,
                     order_version = GREATEST(tracking_order.order_version, EXCLUDED.order_version),
                     rider_id = COALESCE(NULLIF(?, ''), tracking_order.rider_id),
@@ -121,11 +124,11 @@ public class TrackingService {
                 orderId,
                 (String) row.get("status"),
                 (String) row.get("rider_id"),
-                ((Number) row.get("dropoff_lat")).doubleValue(),
-                ((Number) row.get("dropoff_lng")).doubleValue());
+                (Double) row.get("dropoff_lat"),
+                (Double) row.get("dropoff_lng"));
     }
 
-    private TrackingSnapshot buildSnapshot(String orderId, String status, String riderId, double dropLat, double dropLng) {
+    private TrackingSnapshot buildSnapshot(String orderId, String status, String riderId, Double dropLat, Double dropLng) {
         Instant now = Instant.now();
         if (riderId == null || riderId.isBlank() || "DELIVERED".equals(status) || "CANCELLED".equals(status)) {
             return new TrackingSnapshot(orderId, status, null, null, true, false, now.toString());

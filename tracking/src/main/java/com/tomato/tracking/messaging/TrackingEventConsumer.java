@@ -53,38 +53,49 @@ public class TrackingEventConsumer {
             String orderId = data.path("orderId").asText();
             long orderVersion = data.path("orderVersion").asLong(0L);
 
-            if ("order.created".equals(type)) {
-                String customerId = data.path("customerId").asText("");
-                double dropLat = data.path("dropoff").path("lat").asDouble(0.0);
-                double dropLng = data.path("dropoff").path("lng").asDouble(0.0);
+            // Consumers run in parallel, so every branch must work whether or not the row exists yet.
+            if (type.startsWith("order.")) {
+                String status = data.path("status").asText();
+                String customerId = data.hasNonNull("customerId") ? data.path("customerId").asText() : null;
+                String riderId = data.hasNonNull("riderId") ? data.path("riderId").asText() : null;
+                JsonNode dropoff = data.path("dropoff");
+                Double dropLat = dropoff.hasNonNull("lat") ? dropoff.path("lat").asDouble() : null;
+                Double dropLng = dropoff.hasNonNull("lng") ? dropoff.path("lng").asDouble() : null;
+                if (orderId.isBlank() || status.isBlank()) {
+                    throw new IllegalArgumentException("Order event is missing orderId or status");
+                }
                 jdbc.update("""
-                        INSERT INTO tracking_order(order_id, customer_id, status, order_version, dropoff_lat, dropoff_lng, updated_at)
-                        VALUES (?, ?, 'PLACED', ?, ?, ?, clock_timestamp())
-                        ON CONFLICT (order_id) DO NOTHING
-                        """, orderId, customerId, orderVersion, dropLat, dropLng);
-            } else if (type.startsWith("order.")) {
-                String newStatus = data.path("status").asText();
-                String riderId = data.has("riderId") ? data.path("riderId").asText(null) : null;
-                jdbc.update("""
-                        UPDATE tracking_order
-                        SET status = ?,
-                            order_version = ?,
-                            rider_id = COALESCE(?, rider_id),
+                        INSERT INTO tracking_order(order_id, customer_id, status, order_version, rider_id, dropoff_lat, dropoff_lng, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, clock_timestamp())
+                        ON CONFLICT (order_id) DO UPDATE SET
+                            customer_id = COALESCE(tracking_order.customer_id, EXCLUDED.customer_id),
+                            dropoff_lat = COALESCE(tracking_order.dropoff_lat, EXCLUDED.dropoff_lat),
+                            dropoff_lng = COALESCE(tracking_order.dropoff_lng, EXCLUDED.dropoff_lng),
+                            rider_id = COALESCE(EXCLUDED.rider_id, tracking_order.rider_id),
+                            status = CASE WHEN EXCLUDED.order_version > tracking_order.order_version
+                                          THEN EXCLUDED.status ELSE tracking_order.status END,
+                            order_version = GREATEST(tracking_order.order_version, EXCLUDED.order_version),
                             updated_at = clock_timestamp()
-                        WHERE order_id = ? AND order_version < ?
-                        """, newStatus, orderVersion, riderId, orderId, orderVersion);
+                        """, orderId, customerId, status, orderVersion, riderId, dropLat, dropLng);
             } else if ("dispatch.rider.assigned".equals(type)) {
-                String riderId = data.path("riderId").asText();
+                // Riders are only assigned to READY orders; version 0 lets any order event replace this status.
                 jdbc.update("""
-                        UPDATE tracking_order
-                        SET rider_id = ?, assignment_version = assignment_version + 1, updated_at = clock_timestamp()
-                        WHERE order_id = ?
-                        """, riderId, orderId);
+                        INSERT INTO tracking_order(order_id, status, order_version, rider_id, assignment_version, updated_at)
+                        VALUES (?, 'READY', 0, ?, 1, clock_timestamp())
+                        ON CONFLICT (order_id) DO UPDATE SET
+                            rider_id = EXCLUDED.rider_id,
+                            assignment_version = tracking_order.assignment_version + 1,
+                            updated_at = clock_timestamp()
+                        """, orderId, data.path("riderId").asText());
             } else if ("dispatch.cancelled".equals(type)) {
+                // Dispatch cancels only after the order itself was cancelled.
                 jdbc.update("""
-                        UPDATE tracking_order
-                        SET rider_id = NULL, assignment_version = assignment_version + 1, updated_at = clock_timestamp()
-                        WHERE order_id = ?
+                        INSERT INTO tracking_order(order_id, status, order_version, assignment_version, updated_at)
+                        VALUES (?, 'CANCELLED', 0, 1, clock_timestamp())
+                        ON CONFLICT (order_id) DO UPDATE SET
+                            rider_id = NULL,
+                            assignment_version = tracking_order.assignment_version + 1,
+                            updated_at = clock_timestamp()
                         """, orderId);
             }
 

@@ -59,8 +59,8 @@ public class LocationSubscriber implements MessageListener {
             for (Map<String, Object> row : orders) {
                 String orderId = (String) row.get("order_id");
                 String status = (String) row.get("status");
-                double dropLat = ((Number) row.get("dropoff_lat")).doubleValue();
-                double dropLng = ((Number) row.get("dropoff_lng")).doubleValue();
+                Double dropLat = (Double) row.get("dropoff_lat");
+                Double dropLng = (Double) row.get("dropoff_lng");
                 Integer eta = etaEstimator.estimateMinutes(lat, lng, dropLat, dropLng);
 
                 TrackingService.TrackingSnapshot snapshot = new TrackingService.TrackingSnapshot(
