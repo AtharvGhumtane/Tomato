@@ -4,6 +4,7 @@ import com.tomato.aisupport.application.SupportService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,7 +18,7 @@ public class SupportController {
         this.supportService = supportService;
     }
 
-    public record AskRequest(@NotBlank String order_id, @NotBlank String question) {}
+    public record AskRequest(@Size(max = 128) String order_id, @NotBlank @Size(max = 4000) String question) {}
 
     @PostMapping("/ask")
     public SupportService.SupportResponse ask(

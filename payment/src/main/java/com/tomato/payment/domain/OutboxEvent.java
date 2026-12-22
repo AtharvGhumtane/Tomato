@@ -38,6 +38,9 @@ public class OutboxEvent {
     @Column(name = "published_at")
     private Instant publishedAt;
 
+    @Column(name = "dead_lettered_at")
+    private Instant deadLetteredAt;
+
     @Column(nullable = false)
     private int attempts = 0;
 
@@ -67,6 +70,7 @@ public class OutboxEvent {
     public String getPayload() { return payload; }
     public int getAttempts() { return attempts; }
     public void markPublished() { this.publishedAt = Instant.now(); }
+    public void markDeadLettered() { this.deadLetteredAt = Instant.now(); }
     public void markFailed(String error, Instant nextAttempt) {
         this.attempts += 1;
         this.lastError = error != null && error.length() > 500 ? error.substring(0, 500) : error;

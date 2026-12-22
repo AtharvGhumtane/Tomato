@@ -1,6 +1,7 @@
 package com.tomato.order.messaging;
 
 import com.tomato.order.config.RabbitConfig;
+import com.tomato.order.application.PaymentApplyService;
 import com.tomato.order.domain.OrderStatus;
 import com.tomato.order.persistence.OrderRepository;
 import org.slf4j.Logger;
@@ -21,11 +22,17 @@ public class DispatchEventConsumer {
 
     private final JdbcTemplate jdbc;
     private final OrderRepository orderRepository;
+    private final PaymentApplyService paymentApplyService;
     private final ObjectMapper objectMapper;
 
-    public DispatchEventConsumer(JdbcTemplate jdbc, OrderRepository orderRepository, ObjectMapper objectMapper) {
+    public DispatchEventConsumer(
+            JdbcTemplate jdbc,
+            OrderRepository orderRepository,
+            PaymentApplyService paymentApplyService,
+            ObjectMapper objectMapper) {
         this.jdbc = jdbc;
         this.orderRepository = orderRepository;
+        this.paymentApplyService = paymentApplyService;
         this.objectMapper = objectMapper;
     }
 
@@ -45,7 +52,20 @@ public class DispatchEventConsumer {
             JsonNode data = root.path("data");
             String orderId = data.path("orderId").asText();
 
-            if ("dispatch.rider.assigned".equals(type)) {
+            if ("payment.apply.requested".equals(type)) {
+                String providerEventId = data.path("providerEventId").asText();
+                long amount;
+                try {
+                    amount = data.path("amount").bigIntegerValue().longValueExact();
+                } catch (ArithmeticException e) {
+                    throw new IllegalArgumentException("Invalid payment amount in event", e);
+                }
+                if (providerEventId.isBlank() || orderId.isBlank()
+                        || !data.path("amount").isIntegralNumber() || amount < 0) {
+                    throw new IllegalArgumentException("Invalid payment application event");
+                }
+                paymentApplyService.apply(providerEventId, orderId, amount, root.path("correlationId").asText());
+            } else if ("dispatch.rider.assigned".equals(type)) {
                 String riderId = data.path("riderId").asText();
                 orderRepository.findByIdForUpdate(orderId).ifPresent(order -> {
                     if (order.getStatus() != OrderStatus.CANCELLED) {

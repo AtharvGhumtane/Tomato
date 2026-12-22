@@ -2,11 +2,16 @@ package com.tomato.order.application;
 
 import com.tomato.order.domain.*;
 import com.tomato.order.persistence.*;
+import com.tomato.order.config.ServiceTokenProvider;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -27,6 +32,9 @@ public class OrderService {
     private final OrderAuditRepository orderAuditRepository;
     private final OutboxRepository outboxRepository;
     private final ObjectMapper objectMapper;
+    private final JdbcTemplate jdbcTemplate;
+    private final ServiceTokenProvider serviceTokenProvider;
+    private final RestClient restClient;
 
     public OrderService(
             OrderRepository orderRepository,
@@ -35,7 +43,9 @@ public class OrderService {
             RequestKeyRepository requestKeyRepository,
             OrderAuditRepository orderAuditRepository,
             OutboxRepository outboxRepository,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            JdbcTemplate jdbcTemplate,
+            ServiceTokenProvider serviceTokenProvider) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.restaurantRepository = restaurantRepository;
@@ -43,6 +53,12 @@ public class OrderService {
         this.orderAuditRepository = orderAuditRepository;
         this.outboxRepository = outboxRepository;
         this.objectMapper = objectMapper;
+        this.jdbcTemplate = jdbcTemplate;
+        this.serviceTokenProvider = serviceTokenProvider;
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(500);
+        factory.setReadTimeout(2000);
+        this.restClient = RestClient.builder().requestFactory(factory).build();
     }
 
     public record ItemInput(
@@ -81,6 +97,16 @@ public class OrderService {
         }
 
         String requestHash = canonicalHash(req);
+        jdbcTemplate.query(
+                "SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
+                ps -> {
+                    ps.setString(1, customerId);
+                    ps.setString(2, idempotencyKey);
+                },
+                rs -> {
+                    rs.next();
+                    return null;
+                });
         Optional<RequestKey> existingKey = requestKeyRepository.findById(new RequestKeyId(customerId, idempotencyKey));
         if (existingKey.isPresent()) {
             RequestKey rk = existingKey.get();
@@ -160,7 +186,7 @@ public class OrderService {
             case "CUSTOMER" -> order.getCustomerId().equals(actorId);
             case "RESTAURANT" -> restaurantRepository.findById(order.getRestaurantId())
                     .map(r -> r.getOwnerIdentityId().equals(actorId)).orElse(false);
-            case "RIDER" -> actorId.equals(order.getAssignedRiderId());
+            case "RIDER" -> isAssignedRider(order, actorId);
             default -> false;
         };
 
@@ -172,6 +198,30 @@ public class OrderService {
                 order.getId(), order.getStatus().name(), order.getTotal(),
                 order.getRestaurantId(), order.getCustomerId(),
                 order.getPaymentState().name(), order.getAssignedRiderId());
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean isAssignedRider(Order order, String riderId) {
+        if (riderId.equals(order.getAssignedRiderId())) {
+            return true;
+        }
+        try {
+            String token = serviceTokenProvider.issueServiceToken("assignment:read");
+            Map<String, Object> response = restClient.get()
+                    .uri("http://dispatch:8080/internal/orders/{id}/assignment", order.getId())
+                    .header("Authorization", "Bearer " + token)
+                    .retrieve()
+                    .body(Map.class);
+            if (response != null && riderId.equals(response.get("rider_id"))) {
+                order.setAssignedRiderId(riderId);
+                return true;
+            }
+            return false;
+        } catch (HttpClientErrorException.NotFound e) {
+            return false;
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Dispatch unavailable for assignment check");
+        }
     }
 
     private String canonicalHash(CreateOrderRequest req) {

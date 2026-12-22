@@ -3,7 +3,9 @@ package com.tomato.dispatch.exception;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,12 +19,28 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, Object>> handleStatus(ResponseStatusException ex, HttpServletRequest req) {
         HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
-        return ResponseEntity.status(status).body(errorBody(status.name(), ex.getReason(), req));
+        return ResponseEntity.status(ex.getStatusCode()).body(errorBody(status.name(), ex.getReason(), req));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex, HttpServletRequest req) {
         return ResponseEntity.badRequest().body(errorBody("INVALID_REQUEST", "Validation failed", req));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleMalformedJson(HttpMessageNotReadableException ex, HttpServletRequest req) {
+        return ResponseEntity.badRequest().body(errorBody("MALFORMED_JSON", "Malformed JSON request", req));
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Map<String, Object>> handleUnexpected(Exception ex, HttpServletRequest req) {
+        if (ex instanceof ErrorResponse errorResponse) {
+            HttpStatus status = HttpStatus.valueOf(errorResponse.getStatusCode().value());
+            String message = errorResponse.getBody().getDetail();
+            return ResponseEntity.status(errorResponse.getStatusCode()).body(errorBody(
+                    status.name(), message != null ? message : status.getReasonPhrase(), req));
+        }
+        return ResponseEntity.internalServerError().body(errorBody("INTERNAL_ERROR", "An unexpected error occurred", req));
     }
 
     private Map<String, Object> errorBody(String code, String message, HttpServletRequest req) {

@@ -6,6 +6,7 @@ import com.tomato.order.persistence.OutboxRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.MessageDeliveryMode;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -13,10 +14,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 @Component
 public class OutboxPublisher {
 
+    private static final int MAX_PUBLISH_ATTEMPTS = 5;
+    private static final long CONFIRM_TIMEOUT_SECONDS = 5;
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
 
     private final OutboxRepository outboxRepository;
@@ -33,17 +37,17 @@ public class OutboxPublisher {
         List<OutboxEvent> due = outboxRepository.findDueForPublish();
         for (OutboxEvent event : due) {
             try {
-                rabbitTemplate.convertAndSend(
-                        RabbitConfig.EVENTS_EXCHANGE,
-                        event.getRoutingKey(),
-                        event.getPayload(),
-                        message -> {
-                            message.getMessageProperties().setDeliveryMode(MessageDeliveryMode.PERSISTENT);
-                            message.getMessageProperties().setMessageId(event.getId().toString());
-                            message.getMessageProperties().setContentType("application/json");
-                            return message;
-                        });
-                event.markPublished();
+                boolean deadLetter = event.getAttempts() >= MAX_PUBLISH_ATTEMPTS;
+                String exchange = deadLetter ? RabbitConfig.DLX_EXCHANGE : RabbitConfig.EVENTS_EXCHANGE;
+                String routingKey = deadLetter ? "order" : event.getRoutingKey();
+                publishAndConfirm(exchange, routingKey, event.getPayload(), event.getId().toString());
+                if (deadLetter) {
+                    event.markDeadLettered();
+                    log.error("Outbox event {} moved to order.dlq after {} failed attempts",
+                            event.getId(), event.getAttempts());
+                } else {
+                    event.markPublished();
+                }
                 outboxRepository.save(event);
             } catch (Exception e) {
                 long backoffSeconds = Math.min(300L, 1L << Math.min(event.getAttempts(), 8));
@@ -51,6 +55,26 @@ public class OutboxPublisher {
                 outboxRepository.save(event);
                 log.warn("Outbox publish failed for event {} ({}): {}", event.getId(), event.getRoutingKey(), e.getMessage());
             }
+        }
+
+    }
+
+    private void publishAndConfirm(String exchange, String routingKey, String payload, String eventId) throws Exception {
+        CorrelationData correlationData = new CorrelationData(eventId);
+        rabbitTemplate.convertAndSend(exchange, routingKey, payload, message -> {
+            message.getMessageProperties().setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+            message.getMessageProperties().setMessageId(eventId);
+            message.getMessageProperties().setContentType("application/json");
+            return message;
+        }, correlationData);
+
+        CorrelationData.Confirm confirm = correlationData.getFuture()
+                .get(CONFIRM_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        if (!confirm.ack()) {
+            throw new IllegalStateException("RabbitMQ rejected publish: " + confirm.reason());
+        }
+        if (correlationData.getReturned() != null) {
+            throw new IllegalStateException("RabbitMQ returned unroutable message");
         }
     }
 }

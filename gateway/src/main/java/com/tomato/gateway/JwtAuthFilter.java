@@ -32,9 +32,13 @@ public class JwtAuthFilter implements WebFilter, Ordered {
     );
 
     private final PublicKey userPublicKey;
+    private final ApiErrorWriter apiErrorWriter;
 
-    public JwtAuthFilter(@Value("${JWT_USER_PUBLIC_KEY_PATH:/run/secrets/user_jwt_public.pem}") String publicKeyPath) {
+    public JwtAuthFilter(
+            @Value("${JWT_USER_PUBLIC_KEY_PATH:/run/secrets/user_jwt_public.pem}") String publicKeyPath,
+            ApiErrorWriter apiErrorWriter) {
         this.userPublicKey = loadPublicKey(publicKeyPath);
+        this.apiErrorWriter = apiErrorWriter;
     }
 
     @Override
@@ -50,8 +54,8 @@ public class JwtAuthFilter implements WebFilter, Ordered {
 
         String authHeader = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-            return exchange.getResponse().setComplete();
+            return apiErrorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
+                    "A valid bearer token is required");
         }
 
         String token = authHeader.substring(7);
@@ -63,12 +67,12 @@ public class JwtAuthFilter implements WebFilter, Ordered {
                     .parseSignedClaims(token)
                     .getPayload();
             if (claims.getSubject() == null || claims.get("role", String.class) == null) {
-                exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-                return exchange.getResponse().setComplete();
+                return apiErrorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
+                        "A valid bearer token is required");
             }
         } catch (Exception e) {
-            exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-            return exchange.getResponse().setComplete();
+            return apiErrorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
+                    "A valid bearer token is required");
         }
 
         return chain.filter(exchange);

@@ -146,4 +146,35 @@ class SupportServiceTest {
                 () -> service.ask("order_1", "Hi", "RIDER", "Bearer tok"));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
     }
+
+    @Test
+    void askWithoutOrderIdReturnsGroundedRequestForOrderId() {
+        BackendDataClient client = mock(BackendDataClient.class);
+        SupportService service = new SupportService(client, classifier, emptyProvider(), "", "gemini-3.8-flash", 5);
+
+        var response = service.ask(null, "Where is my order?", "CUSTOMER", "Bearer tok");
+
+        assertNull(response.order_id());
+        assertTrue(response.sources().isEmpty());
+        assertTrue(response.answer().contains("include an order_id"));
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void delayCategoryRequiresAdminAndReturnsClassifierResult() {
+        BackendDataClient client = mock(BackendDataClient.class);
+        when(client.fetchOrderContext("order_4", "Bearer admin")).thenReturn(Map.of(
+                "status", "READY",
+                "restaurant_id", "restaurant_demo"));
+        when(client.fetchTracking("order_4", "Bearer admin")).thenReturn(null);
+        SupportService service = new SupportService(client, classifier, emptyProvider(), "", "gemini-3.8-flash", 5);
+
+        var response = service.delayCategory("order_4", "ADMIN", "Bearer admin");
+
+        assertEquals("AWAITING_RIDER", response.category());
+        assertEquals("order_4", response.order_id());
+        ResponseStatusException forbidden = assertThrows(ResponseStatusException.class,
+                () -> service.delayCategory("order_4", "CUSTOMER", "Bearer user"));
+        assertEquals(HttpStatus.FORBIDDEN, forbidden.getStatusCode());
+    }
 }

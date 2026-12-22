@@ -62,13 +62,23 @@ public class SupportService {
             String order_id,
             List<String> sources,
             String data_as_of) {}
+    public record DelayCategoryResponse(
+            String order_id,
+            String category,
+            String evidence,
+            String data_as_of) {}
 
     public SupportResponse ask(String orderId, String question, String actorRole, String userAuthHeader) {
         if (!"CUSTOMER".equals(actorRole) && !"ADMIN".equals(actorRole)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only customers can use order support");
         }
-        if (orderId == null || orderId.isBlank() || question == null || question.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "order_id and question are required");
+        if (question == null || question.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "question is required");
+        }
+        if (orderId == null || orderId.isBlank()) {
+            return new SupportResponse(
+                    "Please include an order_id so I can look up authorized order and tracking information.",
+                    null, List.of(), Instant.now().toString());
         }
 
         // Always verify order ownership server-side BEFORE invoking the model or any tool.
@@ -108,6 +118,27 @@ public class SupportService {
         }
 
         return buildGroundedFallback(orderId, orderCtx, tools);
+    }
+
+    public DelayCategoryResponse delayCategory(String orderId, String actorRole, String userAuthHeader) {
+        if (!"ADMIN".equals(actorRole)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only admins can classify order delays");
+        }
+        if (orderId == null || orderId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "order ID is required");
+        }
+
+        Map<String, Object> orderCtx = backendDataClient.fetchOrderContext(orderId, userAuthHeader);
+        if (orderCtx == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found");
+        }
+        Map<String, Object> tracking = backendDataClient.fetchTracking(orderId, userAuthHeader);
+        Map<String, Object> classification = delayClassifier.classify(orderCtx, tracking);
+        return new DelayCategoryResponse(
+                orderId,
+                String.valueOf(classification.get("category")),
+                String.valueOf(classification.get("evidence")),
+                String.valueOf(classification.get("asOf")));
     }
 
     private SupportResponse buildGroundedFallback(String orderId, Map<String, Object> orderCtx, OrderSupportTools tools) {
