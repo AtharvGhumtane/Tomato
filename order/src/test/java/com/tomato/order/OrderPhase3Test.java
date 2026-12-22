@@ -6,6 +6,7 @@ import com.tomato.order.application.StatusTransitionService;
 import com.tomato.order.config.ServiceTokenProvider;
 import com.tomato.order.domain.*;
 import com.tomato.order.persistence.*;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -74,7 +75,8 @@ class OrderPhase3Test {
 
         ObjectMapper mapper = new ObjectMapper();
         orderService = new OrderService(orderRepository, orderItemRepository, restaurantRepository,
-                requestKeyRepository, orderAuditRepository, outboxRepository, mapper);
+                requestKeyRepository, orderAuditRepository, outboxRepository, mapper,
+                mock(JdbcTemplate.class), new ServiceTokenProvider("/nonexistent"));
         paymentApplyService = new PaymentApplyService(orderRepository, paymentApplicationRepository,
                 orderAuditRepository, outboxRepository, mapper);
         statusTransitionService = new StatusTransitionService(orderRepository, restaurantRepository,

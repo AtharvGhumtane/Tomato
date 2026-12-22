@@ -11,7 +11,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
@@ -32,6 +33,7 @@ public class WebhookService {
     private final ServiceTokenProvider serviceTokenProvider;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
+    private final TransactionTemplate transactionTemplate;
 
     public WebhookService(
             SignatureVerifier signatureVerifier,
@@ -39,13 +41,15 @@ public class WebhookService {
             PaymentRepository paymentRepository,
             OutboxRepository outboxRepository,
             ServiceTokenProvider serviceTokenProvider,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager) {
         this.signatureVerifier = signatureVerifier;
         this.webhookEventRepository = webhookEventRepository;
         this.paymentRepository = paymentRepository;
         this.outboxRepository = outboxRepository;
         this.serviceTokenProvider = serviceTokenProvider;
         this.objectMapper = objectMapper;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(500);
@@ -92,44 +96,45 @@ public class WebhookService {
         return Map.of("status", "APPLIED");
     }
 
-    @Transactional
-    protected void recordInitial(String providerEventId, String bodyHash, String orderId,
-                                 long amount, String eventType, String corrId) {
-        Optional<WebhookEvent> existing = webhookEventRepository.findById(providerEventId);
-        if (existing.isPresent()) {
-            if (!existing.get().getBodyHash().equals(bodyHash)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Webhook event ID reused with altered body");
+    private void recordInitial(String providerEventId, String bodyHash, String orderId,
+                               long amount, String eventType, String corrId) {
+        transactionTemplate.executeWithoutResult(status -> {
+            Optional<WebhookEvent> existing = webhookEventRepository.findById(providerEventId);
+            if (existing.isPresent()) {
+                if (!existing.get().getBodyHash().equals(bodyHash)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Webhook event ID reused with altered body");
+                }
+                return;
             }
-            return;
-        }
 
-        webhookEventRepository.save(new WebhookEvent(
-                providerEventId, bodyHash, orderId, amount, eventType, WebhookEvent.State.PENDING_APPLY));
-        paymentRepository.save(new Payment(
-                "pay_" + UUID.randomUUID(), providerEventId, orderId, amount, WebhookEvent.State.PENDING_APPLY));
+            webhookEventRepository.save(new WebhookEvent(
+                    providerEventId, bodyHash, orderId, amount, eventType, WebhookEvent.State.PENDING_APPLY));
+            paymentRepository.save(new Payment(
+                    "pay_" + UUID.randomUUID(), providerEventId, orderId, amount, WebhookEvent.State.PENDING_APPLY));
 
-        UUID outboxId = UUID.randomUUID();
-        Map<String, Object> envelope = Map.of(
-                "eventId", outboxId.toString(),
-                "type", "payment.apply.requested",
-                "occurredAt", Instant.now().toString(),
-                "correlationId", corrId,
-                "aggregateId", orderId,
-                "aggregateVersion", 1,
-                "schemaVersion", 1,
-                "data", Map.of(
-                        "providerEventId", providerEventId,
-                        "orderId", orderId,
-                        "amount", amount
-                )
-        );
-        try {
-            outboxRepository.save(new OutboxEvent(
-                    outboxId, "payment.apply.requested", orderId, 1L,
-                    "payment.apply.requested", objectMapper.writeValueAsString(envelope), corrId));
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to serialize outbox event", e);
-        }
+            UUID outboxId = UUID.randomUUID();
+            Map<String, Object> envelope = Map.of(
+                    "eventId", outboxId.toString(),
+                    "type", "payment.apply.requested",
+                    "occurredAt", Instant.now().toString(),
+                    "correlationId", corrId,
+                    "aggregateId", orderId,
+                    "aggregateVersion", 1,
+                    "schemaVersion", 1,
+                    "data", Map.of(
+                            "providerEventId", providerEventId,
+                            "orderId", orderId,
+                            "amount", amount
+                    )
+            );
+            try {
+                outboxRepository.save(new OutboxEvent(
+                        outboxId, "payment.apply.requested", orderId, 1L,
+                        "payment.apply.requested", objectMapper.writeValueAsString(envelope), corrId));
+            } catch (Exception e) {
+                throw new IllegalStateException("Failed to serialize outbox event", e);
+            }
+        });
     }
 
     @SuppressWarnings("unchecked")
@@ -159,25 +164,26 @@ public class WebhookService {
         }
     }
 
-    @Transactional
-    protected void finalizeResult(String providerEventId, String outcome) {
-        WebhookEvent.State state = switch (outcome) {
-            case "PAID" -> WebhookEvent.State.SUCCEEDED;
-            case "CANCELLED_REFUND_REQUIRED", "DUPLICATE_PAYMENT_REFUND_REQUIRED" -> WebhookEvent.State.CANCELLED_REFUND_REQUIRED;
-            case "AMOUNT_MISMATCH" -> WebhookEvent.State.AMOUNT_MISMATCH;
-            default -> throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Unexpected payment outcome: " + outcome);
-        };
+    private void finalizeResult(String providerEventId, String outcome) {
+        transactionTemplate.executeWithoutResult(status -> {
+            WebhookEvent.State state = switch (outcome) {
+                case "PAID" -> WebhookEvent.State.SUCCEEDED;
+                case "CANCELLED_REFUND_REQUIRED", "DUPLICATE_PAYMENT_REFUND_REQUIRED" -> WebhookEvent.State.CANCELLED_REFUND_REQUIRED;
+                case "AMOUNT_MISMATCH" -> WebhookEvent.State.AMOUNT_MISMATCH;
+                default -> throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Unexpected payment outcome: " + outcome);
+            };
 
-        webhookEventRepository.findById(providerEventId).ifPresent(we -> {
-            we.setState(state);
-            webhookEventRepository.save(we);
-        });
-        paymentRepository.findByProviderEventId(providerEventId).ifPresent(p -> {
-            p.setState(state);
-            if (state == WebhookEvent.State.CANCELLED_REFUND_REQUIRED) {
-                p.flagManualRefund();
-            }
-            paymentRepository.save(p);
+            webhookEventRepository.findById(providerEventId).ifPresent(we -> {
+                we.setState(state);
+                webhookEventRepository.save(we);
+            });
+            paymentRepository.findByProviderEventId(providerEventId).ifPresent(p -> {
+                p.setState(state);
+                if (state == WebhookEvent.State.CANCELLED_REFUND_REQUIRED) {
+                    p.flagManualRefund();
+                }
+                paymentRepository.save(p);
+            });
         });
     }
 

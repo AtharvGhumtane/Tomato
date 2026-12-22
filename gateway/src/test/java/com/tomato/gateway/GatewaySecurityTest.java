@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -25,7 +26,9 @@ class GatewaySecurityTest {
     void internalPathIsBlocked() {
         webTestClient.get().uri("/internal/restaurants")
                 .exchange()
-                .expectStatus().isNotFound();
+                .expectStatus().isNotFound()
+                .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
+                .expectBody().jsonPath("$.error.code").isEqualTo("NOT_FOUND");
     }
 
     @Test
@@ -39,7 +42,9 @@ class GatewaySecurityTest {
     void missingTokenReturns401() {
         webTestClient.get().uri("/api/orders/order_123")
                 .exchange()
-                .expectStatus().isUnauthorized();
+                .expectStatus().isUnauthorized()
+                .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
+                .expectBody().jsonPath("$.error.code").isEqualTo("UNAUTHORIZED");
     }
 
     @Test

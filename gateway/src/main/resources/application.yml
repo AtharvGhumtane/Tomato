@@ -65,6 +65,11 @@ spring:
               predicates:
                 - Path=/api/support/ask
                 - Method=POST
+            - id: admin-delay-category
+              uri: http://ai-support:8080
+              predicates:
+                - Path=/api/admin/orders/{id}/delay-category
+                - Method=GET
 
 springdoc:
   api-docs:

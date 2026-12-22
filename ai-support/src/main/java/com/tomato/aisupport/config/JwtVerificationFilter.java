@@ -11,6 +11,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import com.tomato.aisupport.exception.ApiErrorWriter;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -24,10 +26,13 @@ import java.util.Base64;
 public class JwtVerificationFilter extends OncePerRequestFilter {
 
     private final PublicKey userPublicKey;
+    private final ObjectMapper objectMapper;
 
     public JwtVerificationFilter(
-            @Value("${JWT_USER_PUBLIC_KEY_PATH:/run/secrets/user_jwt_public.pem}") String userKeyPath) {
+            @Value("${JWT_USER_PUBLIC_KEY_PATH:/run/secrets/user_jwt_public.pem}") String userKeyPath,
+            ObjectMapper objectMapper) {
         this.userPublicKey = loadPublicKey(userKeyPath);
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -41,7 +46,8 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
 
         String auth = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (auth == null || !auth.startsWith("Bearer ")) {
-            response.setStatus(HttpStatus.UNAUTHORIZED.value());
+            ApiErrorWriter.write(request, response, objectMapper, HttpStatus.UNAUTHORIZED.value(),
+                    "UNAUTHORIZED", "A valid bearer token is required");
             return;
         }
 
@@ -50,10 +56,12 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
                     .parseSignedClaims(auth.substring(7)).getPayload();
             request.setAttribute("actorId", claims.getSubject());
             request.setAttribute("actorRole", claims.get("role", String.class));
-            chain.doFilter(request, response);
         } catch (Exception e) {
-            response.setStatus(HttpStatus.UNAUTHORIZED.value());
+            ApiErrorWriter.write(request, response, objectMapper, HttpStatus.UNAUTHORIZED.value(),
+                    "UNAUTHORIZED", "A valid bearer token is required");
+            return;
         }
+        chain.doFilter(request, response);
     }
 
     private PublicKey loadPublicKey(String pathStr) {

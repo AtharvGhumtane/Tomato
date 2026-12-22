@@ -14,6 +14,12 @@ import java.util.UUID;
 @Component
 public class PublicPathFilter implements WebFilter, Ordered {
 
+    private final ApiErrorWriter apiErrorWriter;
+
+    public PublicPathFilter(ApiErrorWriter apiErrorWriter) {
+        this.apiErrorWriter = apiErrorWriter;
+    }
+
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         String rawPath = exchange.getRequest().getURI().getRawPath();
@@ -26,8 +32,7 @@ public class PublicPathFilter implements WebFilter, Ordered {
         }
 
         if (isBlockedPath(rawPath) || isBlockedPath(normalizedPath)) {
-            exchange.getResponse().setStatusCode(HttpStatus.NOT_FOUND);
-            return exchange.getResponse().setComplete();
+            return apiErrorWriter.write(exchange, HttpStatus.NOT_FOUND, "NOT_FOUND", "Path not found");
         }
 
         ServerHttpRequest.Builder requestBuilder = exchange.getRequest().mutate();
