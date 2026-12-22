@@ -4,6 +4,7 @@ import { api, trackOrder, type Order, type Status, type Tracking } from '../api'
 import { clock, isOpen, readableAnswer, rupees, shortId } from '../format';
 import { useAction, usePoll } from '../hooks';
 import { MapView, type Marker } from '../Map';
+import { RateOrder } from '../Reviews';
 import { Button, Empty, Problem } from '../ui';
 
 const STEPS: [Status, string][] = [
@@ -150,6 +151,8 @@ export function Track() {
             ))}
           </ol>
         )}
+
+        {order.status === 'DELIVERED' && <RateOrder order={order} onDone={reload} />}
 
         {status === 'PLACED' && (
           <div className="row">

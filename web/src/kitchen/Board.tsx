@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { api, type Order, type Status } from '../api';
 import { minutesSince, shortId, statusSince } from '../format';
 import { useAction, useNow, usePoll } from '../hooks';
@@ -69,6 +70,8 @@ function Ticket({ order, limit, now, onChange }: { order: Order; limit: number; 
 
 export function Board() {
   const { data, error, reload } = usePoll(api.orders, 3_000);
+  const mine = usePoll(api.myRestaurants, 60_000);
+  const empty = mine.data?.filter((r) => r.menu.length === 0) ?? [];
   const now = useNow(15_000);
   const [kitchen, setKitchen] = useState('');
   const all = data ?? [];
@@ -100,6 +103,11 @@ export function Board() {
         {unpaid > 0 && <p className="hint">{unpaid === 1 ? '1 more order is' : `${unpaid} more orders are`} waiting for payment.</p>}
       </div>
       <Problem>{error}</Problem>
+      {empty.map((r) => (
+        <p key={r.id} className="notice board-notice">
+          Customers cannot see {r.name} yet, because its menu is empty. <Link to="/menu">Add the first dish</Link>
+        </p>
+      ))}
       <div className="board">
         {COLUMNS.map((c) => {
           const tickets = shown

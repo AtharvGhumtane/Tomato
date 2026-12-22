@@ -25,6 +25,7 @@ export function Orders() {
               <span className="ledger-what">
                 <strong>{o.restaurant.name}</strong>
                 <span>{o.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')}</span>
+                {o.status === 'DELIVERED' && <span>{o.review_stars ? `You gave ${o.review_stars} of 5 stars` : 'Tell others how it was'}</span>}
               </span>
               <span className={`state state-${o.status}`}>{o.payment_state === 'UNPAID' && o.status === 'PLACED' ? 'Not paid' : STATUS_WORDS[o.status]}</span>
               <span className="price">{rupees(o.total)}</span>

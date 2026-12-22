@@ -66,7 +66,7 @@ Never commit `.env` or `secrets/`.
 
 ## Web app
 
-React and TypeScript, in `web/`. Sign in with a demo account in separate browser tabs to follow one order from every side: order as the customer, cook it as the kitchen, deliver it as the rider. The rider's "Test ride" drives the route by itself. Admins sign in as `demo-admin` with `ADMIN_PASSWORD`.
+React and TypeScript, in `web/`. Create an account, or sign in with a demo account in separate browser tabs to follow one order from every side: order as the customer, cook it as the kitchen, deliver it as the rider. The rider's "Test ride" drives the route by itself. Admins sign in as `demo-admin` with `ADMIN_PASSWORD` to approve new restaurants and riders and to hide reviews.
 
 ```bash
 cd web && npm install && npm run dev    # http://localhost:5173, uses the API on port 8080

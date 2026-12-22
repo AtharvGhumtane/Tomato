@@ -1,8 +1,55 @@
 export type Role = 'CUSTOMER' | 'RESTAURANT' | 'RIDER' | 'ADMIN';
 export type Status = 'PLACED' | 'ACCEPTED' | 'READY' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED';
 export type Point = { lat: number; lng: number };
-export type MenuItem = { section: string; name: string; description: string; price: number; vegetarian: boolean };
-export type Restaurant = { id: string; name: string; location: Point; menu: MenuItem[] };
+export type JoinableRole = Exclude<Role, 'ADMIN'>;
+export type Vehicle = 'BICYCLE' | 'SCOOTER' | 'MOTORCYCLE';
+type RestaurantDetails = Point & { name: string };
+export type RoleRequest = { role: JoinableRole; vehicle?: Vehicle; restaurant?: RestaurantDetails };
+export type RoleView = {
+  role: Role;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reason: string | null;
+  vehicle: Vehicle | null;
+  restaurant: RestaurantDetails | null;
+};
+export type Profile = {
+  id: string;
+  role: Role;
+  name: string;
+  /** Missing for demo and admin accounts, which cannot be changed. */
+  email: string | null;
+  has_password: boolean;
+  google_linked: boolean;
+  member_since: string;
+  roles: RoleView[];
+};
+type Session = { token: string };
+export type GoogleResult = { next: 'DONE' | 'SIGN_UP' | 'LINK'; email: string; name: string; session: Session | null };
+export type Application = {
+  id: string;
+  role: 'RESTAURANT' | 'RIDER';
+  status: RoleView['status'];
+  name: string;
+  email: string;
+  vehicle: Vehicle | null;
+  restaurant_name: string | null;
+  lat: number | null;
+  lng: number | null;
+  reason: string | null;
+  applied_at: string;
+};
+export type Dish = { section: string; name: string; description: string; price: number; vegetarian: boolean; available: boolean };
+export type MenuItem = Dish & { id: number };
+export type Restaurant = {
+  id: string;
+  name: string;
+  location: Point;
+  rating: number | null;
+  rating_count: number;
+  menu: MenuItem[];
+};
+export type Search = { text: string; vegetarian: boolean; sort: 'DISTANCE' | 'RATING' | 'NAME'; near: Point };
+export type Review = { id: string; stars: number; comment: string | null; hidden: boolean; created_at: string };
 export type Order = {
   id: string;
   status: Status;
@@ -15,6 +62,7 @@ export type Order = {
   created_at: string;
   items: { name: string; quantity: number; unit_price: number }[];
   timeline: { status: Status; at: string }[];
+  review_stars: number | null;
 };
 export type Offer = {
   offer_id: string;
@@ -69,9 +117,15 @@ const FALLBACK_MESSAGE: Record<number, string> = {
   429: 'Too many requests. Wait a few seconds and try again.',
 };
 
-async function toError(response: Response): Promise<ApiError> {
+/** These endpoints explain refusals in words meant for people, such as which dish is sold out. */
+const EXPLAINS_ITSELF = /^\/api\/(auth\/|restaurants|admin\/(applications|reviews)|orders$|orders\/[^/]+\/review$)/;
+
+async function toError(path: string, response: Response): Promise<ApiError> {
   const body = await response.json().catch(() => null);
   const message = body?.error?.message;
+  if (message && response.status !== 429 && response.status < 500 && EXPLAINS_ITSELF.test(path)) {
+    return new ApiError(response.status, message);
+  }
   return new ApiError(
     response.status,
     FALLBACK_MESSAGE[response.status] ?? (message || 'The server did not respond properly. Try again in a moment.'),
@@ -94,18 +148,27 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     tokenStore.clear();
     window.dispatchEvent(new Event(SIGNED_OUT));
   }
-  if (!response.ok) throw await toError(response);
+  if (!response.ok) throw await toError(path, response);
   return response;
 }
 
 const get = async <T>(path: string): Promise<T> => (await send(path)).json();
 const post = async <T>(path: string, body: unknown = {}, headers?: HeadersInit): Promise<T> =>
   (await send(path, { method: 'POST', body: JSON.stringify(body), headers })).json();
+/** For requests that are answered without a body. */
+const command = async (method: string, path: string, body?: unknown): Promise<void> => {
+  await send(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+};
+
+function searchQuery({ text, vegetarian, sort, near }: Search): string {
+  const query = new URLSearchParams({ q: text, vegetarian: String(vegetarian), sort, lat: String(near.lat), lng: String(near.lng) });
+  return `?${query}`;
+}
 
 export const api = {
   login: async (login: string, password: string) => {
     try {
-      return await post<{ token: string }>('/api/auth/login', { login, password });
+      return await post<Session>('/api/auth/login', { login, password });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         throw new ApiError(401, 'That login and password do not match.');
@@ -113,7 +176,27 @@ export const api = {
       throw error;
     }
   },
-  restaurants: async () => (await get<{ restaurants: Restaurant[] }>('/api/restaurants')).restaurants,
+  signUp: (body: { name: string; email: string; password: string } & RoleRequest) => post<Session>('/api/auth/signup', body),
+  me: () => get<Profile>('/api/auth/me'),
+  rename: (name: string) => post<Profile>('/api/auth/me', { name }),
+  changePassword: (current: string, next: string) =>
+    command('POST', '/api/auth/me/password', { current_password: current, new_password: next }),
+  addRole: (role: RoleRequest) => post<Session>('/api/auth/roles', role),
+  switchRole: (role: Role) => post<Session>('/api/auth/switch', { role }),
+  googleStatus: () => get<{ enabled: boolean }>('/api/auth/google'),
+  googleFinish: (body: { password?: string; name?: string; role?: RoleRequest }) => post<GoogleResult>('/api/auth/google/finish', body),
+  restaurants: async (search?: Search) =>
+    (await get<{ restaurants: Restaurant[] }>(`/api/restaurants${search ? searchQuery(search) : ''}`)).restaurants,
+  myRestaurants: async () => (await get<{ restaurants: Restaurant[] }>('/api/restaurants/mine')).restaurants,
+  addDish: (restaurantId: string, dish: Dish) => command('POST', `/api/restaurants/${restaurantId}/menu`, dish),
+  updateDish: (restaurantId: string, dishId: number, dish: Dish) => command('PUT', `/api/restaurants/${restaurantId}/menu/${dishId}`, dish),
+  removeDish: (restaurantId: string, dishId: number) => command('DELETE', `/api/restaurants/${restaurantId}/menu/${dishId}`),
+  reviews: async (restaurantId: string) => (await get<{ reviews: Review[] }>(`/api/restaurants/${restaurantId}/reviews`)).reviews,
+  review: (orderId: string, stars: number, comment: string) => command('POST', `/api/orders/${orderId}/review`, { stars, comment }),
+  hideReview: (reviewId: string, hidden: boolean) => command('POST', `/api/admin/reviews/${reviewId}/visibility`, { hidden }),
+  applications: async (status: RoleView['status']) =>
+    (await get<{ applications: Application[] }>(`/api/admin/applications?status=${status}`)).applications,
+  decide: (id: string, approve: boolean, reason?: string) => command('POST', `/api/admin/applications/${id}/decision`, { approve, reason }),
   orders: async () => (await get<{ orders: Order[] }>('/api/orders')).orders,
   createOrder: (body: unknown, key: string) => post<{ id: string }>('/api/orders', body, { 'Idempotency-Key': key }),
   pay: (orderId: string) => post('/api/payments/demo', { order_id: orderId }),

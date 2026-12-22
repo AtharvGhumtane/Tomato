@@ -65,7 +65,7 @@ function Job({ order, me, onChange }: { order: Order; me: Point; onChange: () =>
 
 export function Ride() {
   const riderId = useSession().user!.id;
-  const [online, setOnline] = useStored('tomato.online', false, sessionStorage);
+  const [online, setOnline] = useStored(`tomato.online.${riderId}`, false, sessionStorage);
   const [source, setSource] = useStored<'test' | 'gps'>('tomato.source', 'test', sessionStorage);
   const [me, setMe] = useStored<Point>('tomato.me', { lat: 19.0735, lng: 72.875 }, sessionStorage);
   const [gpsProblem, setGpsProblem] = useState<string>();

@@ -3,11 +3,21 @@ import { api, type MenuItem } from '../api';
 import { useBasket } from '../basket';
 import { rupees } from '../format';
 import { usePoll } from '../hooks';
-import { DietMark, Empty, Problem, Sign } from '../ui';
+import { ReviewList } from '../Reviews';
+import { DietMark, Empty, Problem, Rating, Sign } from '../ui';
 
 function Stepper({ restaurantId, item }: { restaurantId: string; item: MenuItem }) {
-  const { quantityOf, change } = useBasket();
+  const { quantityOf, change, remove } = useBasket();
   const quantity = quantityOf(restaurantId, item.name);
+  if (!item.available) {
+    return quantity ? (
+      <button className="add" onClick={() => remove([item.name])} aria-label={`Remove ${item.name}`}>
+        Remove
+      </button>
+    ) : (
+      <span className="sold-out">Sold out</span>
+    );
+  }
   if (!quantity) {
     return (
       <button className="add" onClick={() => change(restaurantId, item, 1)} aria-label={`Add ${item.name}`}>
@@ -60,11 +70,11 @@ export function Menu() {
               {kitchen.menu
                 .filter((m) => m.section === section)
                 .map((m) => (
-                  <li key={m.name} className="dish">
+                  <li key={m.id} className={m.available ? 'dish' : 'dish dish-out'}>
                     <DietMark vegetarian={m.vegetarian} />
                     <div>
                       <h3>{m.name}</h3>
-                      <p>{m.description}</p>
+                      {m.description && <p>{m.description}</p>}
                     </div>
                     <span className="price">{rupees(m.price)}</span>
                     <Stepper restaurantId={id} item={m} />
@@ -73,6 +83,11 @@ export function Menu() {
             </ul>
           </section>
         ))}
+        <section>
+          <h2>Reviews</h2>
+          <Rating value={kitchen.rating} count={kitchen.rating_count} />
+          <ReviewList restaurantId={id} />
+        </section>
       </div>
       <aside className={mine ? 'bill bill-on' : 'bill'} aria-label="Basket">
         <h2>Basket</h2>

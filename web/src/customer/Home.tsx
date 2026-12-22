@@ -1,22 +1,36 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { api, type Restaurant } from '../api';
+import { api, type Restaurant, type Search } from '../api';
 import { useBasket } from '../basket';
 import { distance, isOpen, km, rupees, STATUS_WORDS } from '../format';
-import { usePoll } from '../hooks';
-import { Problem, Sign } from '../ui';
+import { useDelayed, usePoll } from '../hooks';
+import { Empty, Problem, Rating, Sign } from '../ui';
 
-const serves = (r: Restaurant) => [...new Set(r.menu.map((m) => m.section))].join(', ');
-const priceRange = (r: Restaurant) => {
+const SORTS: [Search['sort'], string][] = [
+  ['DISTANCE', 'Nearest first'],
+  ['RATING', 'Best rated first'],
+  ['NAME', 'By name'],
+];
+
+/** A search shows the dishes it found; otherwise the parts of the menu say enough. */
+const serves = (r: Restaurant, searching: boolean) =>
+  searching ? r.menu.slice(0, 4).map((m) => m.name).join(', ') : [...new Set(r.menu.map((m) => m.section))].join(', ');
+
+function priceRange(r: Restaurant): string {
   const prices = r.menu.map((m) => m.price);
-  return `${rupees(Math.min(...prices))} to ${rupees(Math.max(...prices))}`;
-};
+  const [low, high] = [Math.min(...prices), Math.max(...prices)];
+  return low === high ? rupees(low) : `${rupees(low)} to ${rupees(high)}`;
+}
 
 export function Home() {
   const { address } = useBasket();
-  const kitchens = usePoll(api.restaurants, 60_000);
+  const [text, setText] = useState('');
+  const [vegetarian, setVegetarian] = useState(false);
+  const [sort, setSort] = useState<Search['sort']>('DISTANCE');
+  const search: Search = { text: useDelayed(text.trim(), 300), vegetarian, sort, near: address };
+  const kitchens = usePoll(() => api.restaurants(search), 60_000, JSON.stringify(search));
   const orders = usePoll(api.orders, 8_000);
   const open = orders.data?.filter((o) => isOpen(o.status)) ?? [];
-  const near = kitchens.data?.toSorted((a, b) => km(a.location, address) - km(b.location, address));
 
   return (
     <>
@@ -34,21 +48,39 @@ export function Home() {
         </ul>
       )}
       <h1 className="title">What are you hungry for?</h1>
+      <div className="search" role="search">
+        <input type="search" value={text} onChange={(e) => setText(e.target.value)} maxLength={100} placeholder="Dosa, biryani, vada pav" aria-label="Search kitchens and dishes" />
+        <select value={sort} onChange={(e) => setSort(e.target.value as Search['sort'])} aria-label="Order of kitchens">
+          {SORTS.map(([value, words]) => (
+            <option key={value} value={value}>
+              {words}
+            </option>
+          ))}
+        </select>
+        <label className="check">
+          <input type="checkbox" checked={vegetarian} onChange={(e) => setVegetarian(e.target.checked)} />
+          Only vegetarian
+        </label>
+      </div>
       <Problem>{kitchens.error}</Problem>
-      <ul className="street" aria-busy={!near}>
-        {near?.map((r) => (
+      {kitchens.data?.length === 0 && (
+        <Empty title={search.text ? `Nobody nearby makes “${search.text}”` : 'No kitchen is open'}>Try another dish or a shorter word.</Empty>
+      )}
+      <ul className="street" aria-busy={!kitchens.data}>
+        {kitchens.data?.map((r) => (
           <li key={r.id}>
             <Link to={`/kitchen/${r.id}`}>
               <Sign id={r.id} name={r.name} as="h2" />
               <span className="shop-facts">
-                <span>{serves(r)}</span>
+                <span>{serves(r, !!search.text)}</span>
+                <Rating value={r.rating} count={r.rating_count} />
                 <span>{priceRange(r)}</span>
                 <span>{distance(km(r.location, address))} away</span>
               </span>
             </Link>
           </li>
         ))}
-        {!near && !kitchens.error && [1, 2, 3, 4].map((n) => <li key={n} className="street-wait" />)}
+        {!kitchens.data && !kitchens.error && [1, 2, 3, 4].map((n) => <li key={n} className="street-wait" />)}
       </ul>
     </>
   );

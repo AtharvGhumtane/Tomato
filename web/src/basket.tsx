@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import type { MenuItem, Point } from './api';
+import type { MenuItem, Point, Restaurant } from './api';
 import { useStored } from './hooks';
+import { useSession } from './session';
 
 export type Line = { name: string; price: number; quantity: number };
 type Contents = { restaurantId: string; lines: Line[] };
@@ -11,6 +12,9 @@ type Basket = Contents & {
   setAddress: (p: Point) => void;
   quantityOf: (restaurantId: string, name: string) => number;
   change: (restaurantId: string, item: MenuItem, by: number) => void;
+  /** Takes over prices the kitchen has changed since the dish was added. */
+  reprice: (kitchen: Restaurant) => void;
+  remove: (names: string[]) => void;
   clear: () => void;
 };
 
@@ -18,8 +22,9 @@ const EMPTY: Contents = { restaurantId: '', lines: [] };
 const BasketContext = createContext<Basket | null>(null);
 
 export function BasketProvider({ children }: { children: ReactNode }) {
-  const [contents, setContents] = useStored<Contents>('tomato.basket', EMPTY);
-  const [address, setAddress] = useStored<Point>('tomato.address', { lat: 19.0785, lng: 72.8795 });
+  const me = useSession().user!.id; // People who share a browser do not share a basket or address
+  const [contents, setContents] = useStored<Contents>(`tomato.basket.${me}`, EMPTY);
+  const [address, setAddress] = useStored<Point>(`tomato.address.${me}`, { lat: 19.0785, lng: 72.8795 });
 
   const change = (restaurantId: string, item: MenuItem, by: number) =>
     setContents((now) => {
@@ -30,6 +35,13 @@ export function BasketProvider({ children }: { children: ReactNode }) {
         ? lines.map((l) => (l === old ? { ...l, quantity } : l)).filter((l) => l.quantity > 0)
         : [...lines, { name: item.name, price: item.price, quantity }];
       return { restaurantId, lines: next };
+    });
+
+  const reprice = (kitchen: Restaurant) =>
+    setContents((now) => {
+      const price = (l: Line) => kitchen.menu.find((m) => m.name === l.name)?.price ?? l.price;
+      if (now.restaurantId !== kitchen.id || now.lines.every((l) => price(l) === l.price)) return now;
+      return { ...now, lines: now.lines.map((l) => ({ ...l, price: price(l) })) };
     });
 
   return (
@@ -43,6 +55,8 @@ export function BasketProvider({ children }: { children: ReactNode }) {
         quantityOf: (restaurantId, name) =>
           contents.restaurantId === restaurantId ? (contents.lines.find((l) => l.name === name)?.quantity ?? 0) : 0,
         change,
+        reprice,
+        remove: (names) => setContents((now) => ({ ...now, lines: now.lines.filter((l) => !names.includes(l.name)) })),
         clear: () => setContents(EMPTY),
       }}
     >
