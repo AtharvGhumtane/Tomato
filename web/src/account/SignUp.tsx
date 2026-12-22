@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
-import { api } from '../api';
+import { Link, useSearchParams } from 'react-router';
+import { api, type JoinableRole } from '../api';
 import { useAction } from '../hooks';
 import { useSession } from '../session';
 import { Button, Problem } from '../ui';
@@ -8,12 +8,16 @@ import { Door } from './Door';
 import { GoogleButton } from './Google';
 import { newDraft, RoleFields, toRequest } from './RoleFields';
 
+/** Links such as /signup?as=rider open the page with that role chosen. */
+const ROLE_LINKS: Record<string, JoinableRole> = { restaurant: 'RESTAURANT', rider: 'RIDER' };
+
 export function SignUp() {
   const { signIn } = useSession();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [draft, setDraft] = useState(newDraft());
+  const [query] = useSearchParams();
+  const [draft, setDraft] = useState(() => newDraft(ROLE_LINKS[query.get('as') ?? '']));
   const { busy, error, run } = useAction(draft);
 
   const submit = (e: FormEvent) => {

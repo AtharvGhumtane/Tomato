@@ -7,12 +7,6 @@ import { Button, Problem } from '../ui';
 import { Door } from './Door';
 import { GoogleButton } from './Google';
 
-const DEMO = [
-  ['demo-customer', 'Order food'],
-  ['demo-restaurant', 'Run the kitchens'],
-  ['demo-rider', 'Deliver orders'],
-] as const;
-
 const GOOGLE_PROBLEMS: Record<string, string> = {
   failed: 'Google sign-in did not work. Try again.',
   cancelled: 'Google sign-in was cancelled.',
@@ -24,11 +18,10 @@ export function Login() {
   const [query] = useSearchParams();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
-  const enter = (name: string, l: string, p: string) => run(name, async () => signIn((await api.login(l, p)).token));
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void enter('form', login.trim(), password);
+    void run('form', async () => signIn((await api.login(login.trim(), password)).token));
   };
 
   return (
@@ -51,20 +44,10 @@ export function Login() {
         <p className="door-switch">
           New here? <Link to="/signup">Create an account</Link>
         </p>
-      </section>
-      <section aria-labelledby="demo">
-        <h2 id="demo">Or look around with a demo account</h2>
-        <ul className="demo">
-          {DEMO.map(([account, does]) => (
-            <li key={account}>
-              <button onClick={() => enter(account, account, 'demo1234')} disabled={!!busy}>
-                <strong>{does}</strong>
-                <span>{account}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <p className="hint">Open each one in its own browser tab to see an order move between them.</p>
+        <nav className="door-partners" aria-label="Work with us">
+          <Link to="/signup?as=restaurant">Add your restaurant</Link>
+          <Link to="/signup?as=rider">Deliver with us</Link>
+        </nav>
       </section>
     </Door>
   );
