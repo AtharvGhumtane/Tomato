@@ -1,5 +1,6 @@
 package com.tomato.order.api;
 
+import com.tomato.order.application.OrderQueryService;
 import com.tomato.order.application.OrderService;
 import com.tomato.order.application.StatusTransitionService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,14 +10,20 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/orders")
 public class OrderController {
 
     private final OrderService orderService;
     private final StatusTransitionService statusTransitionService;
+    private final OrderQueryService orderQueryService;
 
-    public OrderController(OrderService orderService, StatusTransitionService statusTransitionService) {
+    public OrderController(OrderService orderService, StatusTransitionService statusTransitionService,
+                           OrderQueryService orderQueryService) {
+        this.orderQueryService = orderQueryService;
         this.orderService = orderService;
         this.statusTransitionService = statusTransitionService;
     }
@@ -33,6 +40,12 @@ public class OrderController {
         String actorRole = (String) httpReq.getAttribute("actorRole");
         OrderService.OrderSummaryResponse resp = orderService.createOrder(actorId, actorRole, idempotencyKey, req, requestId);
         return ResponseEntity.status(HttpStatus.CREATED).body(resp);
+    }
+
+    @GetMapping
+    public Map<String, List<OrderQueryService.OrderView>> listOrders(HttpServletRequest httpReq) {
+        return Map.of("orders", orderQueryService.listOrders(
+                (String) httpReq.getAttribute("actorId"), (String) httpReq.getAttribute("actorRole")));
     }
 
     @GetMapping("/{id}")

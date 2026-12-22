@@ -1,6 +1,7 @@
 package com.tomato.order;
 
 import com.sun.net.httpserver.HttpServer;
+import com.tomato.order.application.OrderQueryService;
 import com.tomato.order.application.StatusTransitionService;
 import com.tomato.order.messaging.MessageCleanup;
 import com.tomato.order.persistence.OrderAuditRepository;
@@ -162,6 +163,29 @@ class OrderInfrastructureTest {
         assertEquals("DELIVERED", statusTransitionService
                 .transition("order_normal", "DELIVERED", null, "rider_1", "RIDER", null).status());
     }
+
+    @Test
+    void ordersAreListedOnlyForTheirOwnPeople() {
+        insertOrder("order_list", "READY", 2);
+        jdbc.update("UPDATE orders SET customer_id = 'c_list', assigned_rider_id = 'r_list' WHERE id = 'order_list'");
+        jdbc.update("INSERT INTO order_item(id, order_id, name, quantity, unit_price, line_total) VALUES ('i_list', 'order_list', 'Sev puri', 2, 80, 160)");
+        jdbc.update("INSERT INTO order_audit(id, order_id, actor_id, from_status, to_status) VALUES "
+                + "('al1', 'order_list', 'x', NULL, 'PLACED'), ('al2', 'order_list', 'x', 'PLACED', 'PLACED')");
+
+        var own = orderQueryService.listOrders("c_list", "CUSTOMER");
+        assertEquals(1, own.size());
+        assertEquals("Sev puri", own.get(0).items().get(0).name());
+        assertEquals(1, own.get(0).timeline().size());
+        assertEquals("order_list", orderQueryService.listOrders("r_list", "RIDER").get(0).id());
+        assertTrue(orderQueryService.listOrders("restaurant_demo", "RESTAURANT").stream().anyMatch(o -> o.id().equals("order_list")));
+        for (String role : new String[]{"CUSTOMER", "RIDER", "RESTAURANT"}) {
+            assertTrue(orderQueryService.listOrders("someone_else", role).isEmpty(), role);
+        }
+        assertEquals(4, orderQueryService.listRestaurants().size());
+    }
+
+    @Autowired
+    private OrderQueryService orderQueryService;
 
     @Test
     void cleanupRemovesOnlyOldFinishedMessages() {

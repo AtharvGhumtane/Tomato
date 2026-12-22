@@ -1,0 +1,66 @@
+import { useState, type FormEvent } from 'react';
+import { api } from './api';
+import { useAction } from './hooks';
+import { useSession } from './session';
+import { Button, Problem } from './ui';
+
+const DEMO = [
+  ['demo-customer', 'Order food'],
+  ['demo-restaurant', 'Run the kitchens'],
+  ['demo-rider', 'Deliver orders'],
+] as const;
+
+export function Login() {
+  const { signIn } = useSession();
+  const { busy, error, run } = useAction();
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const enter = (name: string, l: string, p: string) => run(name, async () => signIn((await api.login(l, p)).token));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void enter('form', login.trim(), password);
+  };
+
+  return (
+    <main className="door">
+      <div className="door-board">
+        <h1>
+          Tomato
+          <br />
+          Live
+        </h1>
+        <p>Hot food from Mumbai kitchens, followed to your door.</p>
+      </div>
+      <div className="door-form">
+        <form onSubmit={submit}>
+          <h2>Sign in</h2>
+          <label>
+            Login
+            <input value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" required />
+          </label>
+          <label>
+            Password
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+          </label>
+          <Button busy={busy === 'form'}>Sign in</Button>
+          <Problem>{error}</Problem>
+        </form>
+        <section aria-labelledby="demo">
+          <h2 id="demo">Or look around with a demo account</h2>
+          <ul className="demo">
+            {DEMO.map(([account, does]) => (
+              <li key={account}>
+                <button onClick={() => enter(account, account, 'demo1234')} disabled={!!busy}>
+                  <strong>{does}</strong>
+                  <span>{account}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="hint">Open each one in its own browser tab to see an order move between them.</p>
+        </section>
+      </div>
+    </main>
+  );
+}

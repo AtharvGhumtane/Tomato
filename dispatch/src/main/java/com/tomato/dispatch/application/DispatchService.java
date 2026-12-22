@@ -9,6 +9,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
@@ -38,7 +40,9 @@ public class DispatchService {
         this.batchToleranceKm = batchToleranceKm;
     }
 
-    public record OfferView(String offer_id, String order_id, String expires_at, String batched_with_order_id) {}
+    public record OfferView(String offer_id, String order_id, String expires_at, String batched_with_order_id,
+                            Place pickup, Place dropoff) {}
+    public record Place(double lat, double lng) {}
     public record AcceptResult(String offer_id, String order_id, String rider_id, String status) {}
     public record AssignmentView(String order_id, String rider_id, String offer_id, String assignment_id, String status) {}
 
@@ -286,16 +290,25 @@ public class DispatchService {
 
     public List<OfferView> listActiveOffersForRider(String riderId) {
         return jdbc.query("""
-                SELECT id, order_id, expires_at, batched_with_order_id
-                FROM offer
-                WHERE rider_id = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
-                ORDER BY created_at ASC
+                SELECT o.id, o.order_id, o.expires_at, o.batched_with_order_id,
+                       j.pickup_lat, j.pickup_lng, j.dropoff_lat, j.dropoff_lng
+                FROM offer o JOIN dispatch_job j ON j.order_id = o.order_id
+                WHERE o.rider_id = ? AND o.status = 'PENDING' AND o.expires_at > clock_timestamp()
+                ORDER BY o.created_at ASC
                 """, (rs, rowNum) -> new OfferView(
                 rs.getString("id"),
                 rs.getString("order_id"),
                 rs.getTimestamp("expires_at").toInstant().toString(),
-                rs.getString("batched_with_order_id")
+                rs.getString("batched_with_order_id"),
+                place(rs, "pickup"),
+                place(rs, "dropoff")
         ), riderId);
+    }
+
+    private static Place place(ResultSet rs, String prefix) throws SQLException {
+        double lat = rs.getDouble(prefix + "_lat");
+        double lng = rs.getDouble(prefix + "_lng");
+        return rs.wasNull() ? null : new Place(lat, lng);
     }
 
     public AcceptResult acceptOffer(String authenticatedRiderId, String offerId) {

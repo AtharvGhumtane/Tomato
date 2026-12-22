@@ -213,6 +213,7 @@ services:
       RABBITMQ_USER: ${RABBITMQ_USER:-tomato_mq}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change_me_rabbitmq}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
+      DEMO_PAYMENTS_ENABLED: ${DEMO_PAYMENTS_ENABLED:-false}
       SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/run/secrets/service_jwt_private.pem}
       SERVICE_JWT_PUBLIC_KEY_PATH: ${SERVICE_JWT_PUBLIC_KEY_PATH:-/run/secrets/service_jwt_public.pem}
     volumes:
@@ -299,6 +300,25 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
       start_period: 240s # Java services booting together on a small VM can take minutes
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - tomato-net
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    container_name: tomato-web
+    ports:
+      - "3000:80"
+    depends_on:
+      gateway:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ | grep -q root"]
       interval: 15s
       timeout: 5s
       retries: 5

@@ -39,7 +39,8 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String path = request.getRequestURI();
-        if (path.startsWith("/actuator") || path.startsWith("/v3/api-docs") || path.equals("/api/payments/webhook")) {
+        if (path.startsWith("/actuator") || path.startsWith("/v3/api-docs") || path.equals("/api/payments/webhook")
+                || path.equals("/api/payments/demo")) { // The user token is verified by Order
             chain.doFilter(request, response);
             return;
         }

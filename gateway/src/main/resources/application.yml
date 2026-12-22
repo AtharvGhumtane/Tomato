@@ -30,6 +30,16 @@ spring:
               predicates:
                 - Path=/api/orders
                 - Method=POST
+            - id: orders-list
+              uri: http://order:8080
+              predicates:
+                - Path=/api/orders
+                - Method=GET
+            - id: restaurants-list
+              uri: http://order:8080
+              predicates:
+                - Path=/api/restaurants
+                - Method=GET
             - id: orders-get
               uri: http://order:8080
               predicates:
@@ -59,6 +69,11 @@ spring:
               uri: http://payment:8080
               predicates:
                 - Path=/api/payments/webhook
+                - Method=POST
+            - id: payment-demo
+              uri: http://payment:8080
+              predicates:
+                - Path=/api/payments/demo
                 - Method=POST
             - id: order-track
               uri: http://tracking:8080

@@ -50,7 +50,11 @@ class OpenApiSpecTest {
                         "Undocumented path parameter " + variable.group() + " in " + path);
             }
         }
-        assertEquals(definitions.size(), spec.path("paths").size(), "Spec documents a path the gateway does not route");
+        int operations = 0;
+        for (JsonNode path : spec.path("paths")) {
+            operations += path.size();
+        }
+        assertEquals(definitions.size(), operations, "Spec documents a path the gateway does not route");
 
         Matcher ref = Pattern.compile("#/components/schemas/(\\w+)").matcher(spec.toString());
         while (ref.find()) {

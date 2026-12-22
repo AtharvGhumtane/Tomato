@@ -26,6 +26,8 @@ services:
     depends_on:
       gateway:
         condition: service_healthy
+      web:
+        condition: service_healthy
     mem_limit: 128m
     logging: *logging
     restart: unless-stopped
@@ -59,6 +61,11 @@ services:
       <<: *java-options
       PUBLIC_BASE_URL: https://${DOMAIN}
       TRUST_X_FORWARDED_FOR: "true"
+
+  web:
+    ports: !reset []
+    mem_limit: 64m
+    logging: *logging
 
   auth:
     <<: *java

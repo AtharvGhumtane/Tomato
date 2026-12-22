@@ -1,6 +1,7 @@
 package com.tomato.payment;
 
 import com.sun.net.httpserver.HttpServer;
+import com.tomato.payment.application.DemoCheckoutService;
 import com.tomato.payment.application.SignatureVerifier;
 import com.tomato.payment.application.WebhookService;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties = {
         "spring.rabbitmq.listener.simple.auto-startup=false",
         "OUTBOX_POLL_MS=600000",
-        "PAYMENT_WEBHOOK_SECRET=test_secret"
+        "PAYMENT_WEBHOOK_SECRET=test_secret",
+        "DEMO_PAYMENTS_ENABLED=true"
 })
 class WebhookReplayTest {
 
@@ -48,6 +50,16 @@ class WebhookReplayTest {
             byte[] body = (missing ? "{}" : "{\"outcome\":\"PAID\"}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(missing ? 404 : 200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        orderStub.createContext("/internal/orders/", exchange -> {
+            boolean own = "Bearer owner".equals(exchange.getRequestHeaders().getFirst("X-User-Authorization"));
+            boolean cancelled = exchange.getRequestURI().getPath().contains("cancelled");
+            byte[] body = (own ? "{\"status\":\"" + (cancelled ? "CANCELLED" : "PLACED")
+                    + "\",\"payment_state\":\"UNPAID\",\"total\":250}" : "{}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(own ? 200 : 403, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -107,6 +119,18 @@ class WebhookReplayTest {
     void unknownOrderIsNotFoundRatherThanUnavailable() {
         assertStatus(HttpStatus.NOT_FOUND, () -> deliver("evt_missing", "order_missing", 5));
     }
+
+    @Test
+    void demoCheckoutPaysOwnOpenOrderOnce() {
+        assertEquals("APPLIED", demoCheckoutService.pay("order_demo", "Bearer owner", null).get("status"));
+        assertEquals("APPLIED", demoCheckoutService.pay("order_demo", "Bearer owner", null).get("status"));
+        assertEquals(List.of(250L), jdbc.queryForList("SELECT amount FROM payment WHERE order_id = 'order_demo'", Long.class));
+        assertStatus(HttpStatus.FORBIDDEN, () -> demoCheckoutService.pay("order_demo", "Bearer other", null));
+        assertStatus(HttpStatus.CONFLICT, () -> demoCheckoutService.pay("order_cancelled", "Bearer owner", null));
+    }
+
+    @Autowired
+    private DemoCheckoutService demoCheckoutService;
 
     private void assertStatus(HttpStatus expected, Runnable call) {
         assertEquals(expected, assertThrows(ResponseStatusException.class, call::run).getStatusCode());

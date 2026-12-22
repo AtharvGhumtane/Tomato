@@ -231,7 +231,9 @@ class DispatchRaceTest {
 
         ready("second", 19.0761, 19.1010);
         assertEquals("r_collecting", offeredRider("second"));
-        assertEquals("first", dispatchService.listActiveOffersForRider("r_collecting").get(0).batched_with_order_id());
+        var offer = dispatchService.listActiveOffersForRider("r_collecting").get(0);
+        assertEquals("first", offer.batched_with_order_id());
+        assertEquals(new DispatchService.Place(19.1010, 72.8777), offer.dropoff());
     }
 
     @Test

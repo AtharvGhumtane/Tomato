@@ -56,7 +56,7 @@ class OrderCreationConcurrencyTest {
 
     @BeforeEach
     void resetDatabase() {
-        jdbc.execute("DELETE FROM inbox; DELETE FROM outbox; DELETE FROM order_audit; DELETE FROM order_item; DELETE FROM request_key; DELETE FROM payment_application; DELETE FROM orders; DELETE FROM restaurant;");
+        jdbc.execute("DELETE FROM menu_item; DELETE FROM inbox; DELETE FROM outbox; DELETE FROM order_audit; DELETE FROM order_item; DELETE FROM request_key; DELETE FROM payment_application; DELETE FROM orders; DELETE FROM restaurant;");
         restaurantRepository.saveAndFlush(new Restaurant(
                 "restaurant_concurrency", "restaurant_owner", "Concurrent Test Restaurant", 19.076, 72.8777, true));
     }
