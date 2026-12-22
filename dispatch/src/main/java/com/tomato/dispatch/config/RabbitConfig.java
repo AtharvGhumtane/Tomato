@@ -43,6 +43,11 @@ public class RabbitConfig {
     }
 
     @Bean
+    public Binding dispatchPickedUpBinding(Queue dispatchQueue, TopicExchange eventsExchange) {
+        return BindingBuilder.bind(dispatchQueue).to(eventsExchange).with("order.picked_up");
+    }
+
+    @Bean
     public Binding dispatchDeliveredBinding(Queue dispatchQueue, TopicExchange eventsExchange) {
         return BindingBuilder.bind(dispatchQueue).to(eventsExchange).with("order.delivered");
     }

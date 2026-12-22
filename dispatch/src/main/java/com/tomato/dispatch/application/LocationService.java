@@ -97,7 +97,10 @@ public class LocationService {
         }
     }
 
-    public List<String> findNearbyFreshRidersByRadius(double lat, double lng, int radiusKm, Set<String> excludeRiderIds) {
+    public record NearbyRider(String id, double distanceKm) {}
+
+    /** Online riders within the radius, nearest first. */
+    public List<NearbyRider> findNearbyFreshRidersByRadius(double lat, double lng, int radiusKm, Set<String> excludeRiderIds) {
         long cutoffMs = System.currentTimeMillis() - OFFLINE_MS;
         try {
             GeoResults<RedisGeoCommands.GeoLocation<String>> results = redisTemplate.opsForGeo().radius(
@@ -110,26 +113,49 @@ public class LocationService {
             if (results == null) {
                 return List.of();
             }
-            List<Map.Entry<String, Double>> candidates = new ArrayList<>();
+            List<NearbyRider> found = new ArrayList<>();
             for (GeoResult<RedisGeoCommands.GeoLocation<String>> r : results) {
                 String riderId = r.getContent().getName();
-                if (excludeRiderIds != null && excludeRiderIds.contains(riderId)) {
-                    continue;
+                if (excludeRiderIds == null || !excludeRiderIds.contains(riderId)) {
+                    found.add(new NearbyRider(riderId, r.getDistance() != null ? r.getDistance().getValue() : 0.0));
                 }
-                Double lastSeen = redisTemplate.opsForZSet().score(LAST_SEEN_KEY, riderId);
-                if (lastSeen == null || lastSeen.longValue() < cutoffMs) {
-                    continue; // Offline (>60s stale)
-                }
-                double dist = r.getDistance() != null ? r.getDistance().getValue() : 0.0;
-                candidates.add(Map.entry(riderId, dist));
             }
-            candidates.sort(Comparator.<Map.Entry<String, Double>>comparingDouble(Map.Entry::getValue)
-                    .thenComparing(Map.Entry::getKey));
-            return candidates.stream().map(Map.Entry::getKey).toList();
+            if (found.isEmpty()) {
+                return List.of();
+            }
+            List<Double> lastSeen = redisTemplate.opsForZSet().score(
+                    LAST_SEEN_KEY, found.stream().map(NearbyRider::id).toArray());
+            List<NearbyRider> online = new ArrayList<>();
+            for (int i = 0; i < found.size(); i++) {
+                Double seen = lastSeen == null ? null : lastSeen.get(i);
+                if (seen != null && seen.longValue() >= cutoffMs) {
+                    online.add(found.get(i));
+                }
+            }
+            online.sort(Comparator.comparingDouble(NearbyRider::distanceKm).thenComparing(NearbyRider::id));
+            return online;
         } catch (Exception e) {
             log.warn("Redis GEO search failed at {}km: {}", radiusKm, e.getMessage());
             return List.of();
         }
+    }
+
+    /** Position of every rider seen within the last 60 seconds. */
+    public Map<String, Point> onlineRiderPositions() {
+        Set<String> ids = redisTemplate.opsForZSet().rangeByScore(
+                LAST_SEEN_KEY, System.currentTimeMillis() - OFFLINE_MS, Double.POSITIVE_INFINITY);
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        String[] members = ids.toArray(String[]::new);
+        List<Point> points = redisTemplate.opsForGeo().position(GEO_KEY, members);
+        Map<String, Point> positions = new HashMap<>();
+        for (int i = 0; points != null && i < members.length; i++) {
+            if (points.get(i) != null) {
+                positions.put(members[i], points.get(i));
+            }
+        }
+        return positions;
     }
 
     @Scheduled(fixedDelayString = "${OFFLINE_REAPER_MS:10000}")

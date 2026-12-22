@@ -23,6 +23,8 @@ import java.util.List;
 @Component
 public class JwtAuthFilter implements WebFilter, Ordered {
 
+    static final String USER_ID_ATTRIBUTE = "tomato.userId";
+
     private static final List<String> PUBLIC_PATHS = List.of(
             "/api/auth/login",
             "/api/eval/actors",
@@ -70,6 +72,7 @@ public class JwtAuthFilter implements WebFilter, Ordered {
                 return apiErrorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
                         "A valid bearer token is required");
             }
+            exchange.getAttributes().put(USER_ID_ATTRIBUTE, claims.getSubject());
         } catch (Exception e) {
             return apiErrorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
                     "A valid bearer token is required");

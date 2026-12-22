@@ -2,6 +2,7 @@ package com.tomato.dispatch;
 
 import com.tomato.dispatch.application.DispatchService;
 import com.tomato.dispatch.application.LocationService;
+import com.tomato.dispatch.application.SurgeMonitor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.*;
         "DISPATCH_SEARCH_POLL_MS=600000",
         "DISPATCH_EXPIRY_POLL_MS=600000",
         "OUTBOX_POLL_MS=600000",
-        "OFFLINE_REAPER_MS=600000"
+        "OFFLINE_REAPER_MS=600000",
+        "SURGE_REFRESH_MS=600000"
 })
 class DispatchRaceTest {
 
@@ -57,6 +59,9 @@ class DispatchRaceTest {
     private LocationService locationService;
 
     @Autowired
+    private SurgeMonitor surgeMonitor;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Autowired
@@ -66,6 +71,7 @@ class DispatchRaceTest {
     void resetState() {
         jdbc.execute("DELETE FROM dispatch_audit; DELETE FROM assignment; DELETE FROM offer; DELETE FROM dispatch_job; DELETE FROM outbox; DELETE FROM inbox; DELETE FROM rider;");
         redisTemplate.getConnectionFactory().getConnection().serverCommands().flushDb();
+        surgeMonitor.refresh();
     }
 
     private void seedRider(String id, int capacity, double lat, double lng) {
@@ -207,5 +213,76 @@ class DispatchRaceTest {
 
         String offeredRider = jdbc.queryForObject("SELECT rider_id FROM offer WHERE id = ?", String.class, offerId);
         assertEquals("far_free", offeredRider);
+    }
+
+    @Test
+    void secondOrderGoesToRiderAlreadyCollectingNearby() {
+        seedRider("r_collecting", 2, 19.0780, 72.8777);   // ~220 m away
+        ready("first", 19.0760, 19.1000);
+        dispatchService.acceptOffer("r_collecting", dispatchService.tryCreateOffer("first").orElseThrow());
+        seedRider("r_nearest", 2, 19.0760, 72.8777);      // at the restaurant
+
+        ready("far_dropoff", 19.0760, 19.2000);
+        assertEquals("r_nearest", offeredRider("far_dropoff"));
+
+        ready("second", 19.0761, 19.1010);
+        assertEquals("r_collecting", offeredRider("second"));
+        assertEquals("first", dispatchService.listActiveOffersForRider("r_collecting").get(0).batched_with_order_id());
+    }
+
+    @Test
+    void noBatchingOnceCollectedOrWhenClearlyFartherThanTheNearestRider() {
+        seedRider("r_collected", 2, 19.0780, 72.8777);
+        ready("first", 19.0760, 19.1000);
+        dispatchService.acceptOffer("r_collected", dispatchService.tryCreateOffer("first").orElseThrow());
+        seedRider("r_nearest", 2, 19.0760, 72.8777);
+
+        locationService.recordLocation("r_collected", 19.0800, 72.8777); // ~440 m: beyond the tolerance
+        ready("second", 19.0760, 19.1000);
+        assertEquals("r_nearest", offeredRider("second"));
+
+        locationService.recordLocation("r_collected", 19.0770, 72.8777);
+        dispatchService.handleOrderPickedUp("first");
+        ready("third", 19.0760, 19.1000);
+        assertEquals("r_nearest", offeredRider("third"));
+    }
+
+    @Test
+    void surgeWidensSearchAndServesLongestWaitingFirst() {
+        ready("o3", 19.076, 19.1);
+        ready("o1", 19.076, 19.1);
+        ready("o2", 19.076, 19.1);
+        jdbc.update("UPDATE dispatch_job SET created_at = clock_timestamp() - interval '9 minutes' WHERE order_id = 'o1'");
+        jdbc.update("UPDATE dispatch_job SET created_at = clock_timestamp() - interval '5 minutes' WHERE order_id = 'o2'");
+        assertEquals(List.of("o1", "o2", "o3"), dispatchService.claimDueSearchingJobs(10));
+
+        seedRider("r_12km", 1, 19.184, 72.8777);
+        assertTrue(dispatchService.tryCreateOffer("o1").isEmpty(), "12 km is out of reach normally");
+        surgeMonitor.refresh();
+        assertTrue(surgeMonitor.isSurge(19.076, 72.8777));
+        assertEquals("r_12km", offeredRider("o1"));
+    }
+
+    @Test
+    void freedSlotLetsNearbyWaitingOrderRetryImmediately() {
+        seedRider("r_busy", 1, 19.076, 72.8777);
+        ready("active", 19.076, 19.1);
+        dispatchService.acceptOffer("r_busy", dispatchService.tryCreateOffer("active").orElseThrow());
+        ready("waiting", 19.076, 19.1);
+        assertTrue(dispatchService.tryCreateOffer("waiting").isEmpty());
+        assertTrue(dispatchService.claimDueSearchingJobs(10).isEmpty(), "Still in backoff");
+
+        dispatchService.handleOrderDelivered(UUID.randomUUID(), "active", 5);
+
+        assertEquals(List.of("waiting"), dispatchService.claimDueSearchingJobs(10));
+    }
+
+    private void ready(String orderId, double pickupLat, double dropoffLat) {
+        dispatchService.recordOrderReady(UUID.randomUUID(), orderId, 1, pickupLat, 72.8777, dropoffLat, 72.8777);
+    }
+
+    private String offeredRider(String orderId) {
+        String offerId = dispatchService.tryCreateOffer(orderId).orElseThrow();
+        return jdbc.queryForObject("SELECT rider_id FROM offer WHERE id = ?", String.class, offerId);
     }
 }

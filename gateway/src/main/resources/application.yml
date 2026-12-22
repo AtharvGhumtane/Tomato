@@ -5,6 +5,11 @@ server:
 spring:
   application:
     name: tomato-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
   cloud:
     gateway:
       server:
@@ -65,6 +70,11 @@ spring:
               predicates:
                 - Path=/api/support/ask
                 - Method=POST
+            - id: admin-surge
+              uri: http://dispatch:8080
+              predicates:
+                - Path=/api/admin/dispatch/surge
+                - Method=GET
             - id: admin-delay-category
               uri: http://ai-support:8080
               predicates:
@@ -76,6 +86,9 @@ springdoc:
     enabled: false
 
 management:
+  health:
+    redis:
+      enabled: false # Redis only backs rate limiting here, which is skipped while Redis is down
   server:
     port: 8081
   endpoints:

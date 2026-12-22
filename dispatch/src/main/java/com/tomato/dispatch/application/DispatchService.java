@@ -2,6 +2,7 @@ package com.tomato.dispatch.application;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -20,18 +21,33 @@ public class DispatchService {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final LocationService locationService;
+    private final SurgeMonitor surgeMonitor;
+    private final double batchToleranceKm;
 
-    public DispatchService(JdbcTemplate jdbc, TransactionTemplate tx, LocationService locationService) {
+    /**
+     * @param batchToleranceKm how much farther than the nearest rider a batching rider may be; negative turns
+     *                         batching off
+     */
+    public DispatchService(JdbcTemplate jdbc, TransactionTemplate tx, LocationService locationService,
+                           SurgeMonitor surgeMonitor,
+                           @Value("${DISPATCH_BATCH_TOLERANCE_KM:0.3}") double batchToleranceKm) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.locationService = locationService;
+        this.surgeMonitor = surgeMonitor;
+        this.batchToleranceKm = batchToleranceKm;
     }
 
-    public record OfferView(String offer_id, String order_id, String expires_at) {}
+    public record OfferView(String offer_id, String order_id, String expires_at, String batched_with_order_id) {}
     public record AcceptResult(String offer_id, String order_id, String rider_id, String status) {}
     public record AssignmentView(String order_id, String rider_id, String offer_id, String assignment_id, String status) {}
 
     public boolean recordOrderReady(UUID eventId, String orderId, long version, double pickupLat, double pickupLng) {
+        return recordOrderReady(eventId, orderId, version, pickupLat, pickupLng, null, null);
+    }
+
+    public boolean recordOrderReady(UUID eventId, String orderId, long version, double pickupLat, double pickupLng,
+                                    Double dropoffLat, Double dropoffLng) {
         Boolean shouldSearch = tx.execute(status -> {
             int inserted = jdbc.update(
                     "INSERT INTO inbox(consumer, event_id, received_at) VALUES ('dispatch.ready', ?, clock_timestamp()) ON CONFLICT DO NOTHING",
@@ -57,9 +73,9 @@ public class DispatchService {
             }
             jdbc.update("""
                     UPDATE dispatch_job
-                    SET pickup_lat = ?, pickup_lng = ?, order_version = ?, next_attempt_at = clock_timestamp(), updated_at = clock_timestamp()
+                    SET pickup_lat = ?, pickup_lng = ?, dropoff_lat = ?, dropoff_lng = ?, order_version = ?, next_attempt_at = clock_timestamp(), updated_at = clock_timestamp()
                     WHERE order_id = ?
-                    """, pickupLat, pickupLng, version, orderId);
+                    """, pickupLat, pickupLng, dropoffLat, dropoffLng, version, orderId);
             return true;
         });
         return Boolean.TRUE.equals(shouldSearch);
@@ -94,22 +110,35 @@ public class DispatchService {
                 String.class, orderId, round));
 
         // Expand across 1, 3, 5, 10 km outside DB locks; pre-filter riders with free DB slots to avoid wasted tx
-        int[] radiiKm = {1, 3, 5, 10};
+        boolean surge = surgeMonitor.isSurge(lat, lng);
+        int[] radiiKm = surge ? new int[]{1, 3, 5, 10, 15} : new int[]{1, 3, 5, 10};
         for (int radiusKm : radiiKm) {
-            List<String> geoCandidates = locationService.findNearbyFreshRidersByRadius(lat, lng, radiusKm, checked);
-            if (geoCandidates.isEmpty()) {
+            List<LocationService.NearbyRider> nearby = locationService.findNearbyFreshRidersByRadius(lat, lng, radiusKm, checked);
+            if (nearby.isEmpty()) {
                 continue;
             }
-            checked.addAll(geoCandidates);
+            List<String> nearbyIds = nearby.stream().map(LocationService.NearbyRider::id).toList();
+            checked.addAll(nearbyIds);
 
-            Set<String> eligibleSet = findEligibleRiderIds(geoCandidates);
+            Set<String> eligibleSet = findEligibleRiderIds(nearbyIds);
+            List<LocationService.NearbyRider> eligible = nearby.stream().filter(r -> eligibleSet.contains(r.id())).toList();
 
-            for (String riderId : geoCandidates) {
-                if (!eligibleSet.contains(riderId)) {
-                    continue;
-                }
+            Optional<Batch> batch = findBatch(orderId, eligible);
+            if (batch.isPresent()) {
                 try {
-                    Optional<String> offerId = createOfferTx(orderId, riderId, observedVersion, round);
+                    Optional<String> offerId = createOfferTx(orderId, batch.get().riderId(), observedVersion, round, batch.get().firstOrderId());
+                    if (offerId.isPresent()) {
+                        return offerId;
+                    }
+                } catch (Exception e) {
+                    log.debug("Batch offer failed for order={}: {}", orderId, e.getMessage()); // Fall back to nearest
+                }
+            }
+
+            for (LocationService.NearbyRider candidate : eligible) {
+                String riderId = candidate.id();
+                try {
+                    Optional<String> offerId = createOfferTx(orderId, riderId, observedVersion, round, null);
                     if (offerId.isPresent()) {
                         return offerId;
                     }
@@ -130,7 +159,7 @@ public class DispatchService {
                     "SELECT status, search_round FROM dispatch_job WHERE order_id = ? FOR UPDATE", orderId);
             if (!rows.isEmpty() && "SEARCHING".equals(rows.get(0).get("status"))) {
                 int currentRound = ((Number) rows.get(0).get("search_round")).intValue();
-                long backoffSec = Math.min(30L, 2L + currentRound * 2L);
+                long backoffSec = surgeMonitor.worthFastRetry(lat, lng) ? 2L : Math.min(30L, 2L + currentRound * 2L);
                 jdbc.update("""
                         UPDATE dispatch_job
                         SET search_round = search_round + 1,
@@ -143,6 +172,51 @@ public class DispatchService {
             }
         });
         return Optional.empty();
+    }
+
+    private record Batch(String riderId, String firstOrderId) {}
+
+    /**
+     * Finds a rider who is still on the way to collect exactly one order that this one fits with, and who is
+     * almost as close as the nearest free rider.
+     */
+    private Optional<Batch> findBatch(String orderId, List<LocationService.NearbyRider> eligible) {
+        if (batchToleranceKm < 0 || eligible.isEmpty()) {
+            return Optional.empty();
+        }
+        double maxDistanceKm = eligible.get(0).distanceKm() + batchToleranceKm;
+        List<String> riderIds = eligible.stream().filter(r -> r.distanceKm() <= maxDistanceKm)
+                .map(LocationService.NearbyRider::id).toList();
+
+        Map<String, Batch> byRider = new HashMap<>();
+        jdbc.query(con -> {
+            var ps = con.prepareStatement("""
+                    SELECT a.rider_id, first.order_id,
+                           first.pickup_lat, first.pickup_lng, first.dropoff_lat, first.dropoff_lng,
+                           second.pickup_lat AS lat2, second.pickup_lng AS lng2,
+                           second.dropoff_lat AS drop_lat2, second.dropoff_lng AS drop_lng2
+                    FROM assignment a
+                    JOIN rider r ON r.id = a.rider_id AND r.used_slots = 1
+                    JOIN dispatch_job first ON first.order_id = a.order_id
+                    JOIN dispatch_job second ON second.order_id = ?
+                    WHERE a.rider_id = ANY (?) AND a.status = 'ACTIVE' AND a.picked_up_at IS NULL
+                      AND first.dropoff_lat IS NOT NULL AND second.dropoff_lat IS NOT NULL
+                    """);
+            ps.setString(1, orderId);
+            ps.setArray(2, con.createArrayOf("text", riderIds.toArray(String[]::new)));
+            return ps;
+        }, rs -> {
+            var first = new BatchPlanner.Trip(
+                    new BatchPlanner.Point(rs.getDouble("pickup_lat"), rs.getDouble("pickup_lng")),
+                    new BatchPlanner.Point(rs.getDouble("dropoff_lat"), rs.getDouble("dropoff_lng")));
+            var second = new BatchPlanner.Trip(
+                    new BatchPlanner.Point(rs.getDouble("lat2"), rs.getDouble("lng2")),
+                    new BatchPlanner.Point(rs.getDouble("drop_lat2"), rs.getDouble("drop_lng2")));
+            if (BatchPlanner.fits(first, second)) {
+                byRider.put(rs.getString("rider_id"), new Batch(rs.getString("rider_id"), rs.getString("order_id")));
+            }
+        });
+        return riderIds.stream().map(byRider::get).filter(Objects::nonNull).findFirst(); // Nearest first
     }
 
     private Set<String> findEligibleRiderIds(List<String> candidateIds) {
@@ -163,7 +237,7 @@ public class DispatchService {
         });
     }
 
-    private Optional<String> createOfferTx(String orderId, String riderId, long observedVersion, int round) {
+    private Optional<String> createOfferTx(String orderId, String riderId, long observedVersion, int round, String batchedWith) {
         return tx.execute(status -> {
             // Lock order: dispatch_job -> rider
             Map<String, Object> job = jdbc.queryForMap(
@@ -184,19 +258,26 @@ public class DispatchService {
             if (!enabled || usedSlots >= capacity) {
                 return Optional.empty();
             }
+            // The first order may have been collected, cancelled or joined by another one since the search
+            if (batchedWith != null && (usedSlots != 1 || jdbc.queryForList(
+                    "SELECT 1 FROM assignment WHERE order_id = ? AND rider_id = ? AND status = 'ACTIVE' AND picked_up_at IS NULL",
+                    batchedWith, riderId).isEmpty())) {
+                return Optional.empty();
+            }
 
             String offerId = "offer_" + UUID.randomUUID();
             jdbc.update("UPDATE rider SET used_slots = used_slots + 1, updated_at = clock_timestamp() WHERE id = ?", riderId);
             jdbc.update("""
-                    INSERT INTO offer(id, order_id, rider_id, round, status, expires_at, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, 'PENDING', clock_timestamp() + interval '30 seconds', clock_timestamp(), clock_timestamp())
-                    """, offerId, orderId, riderId, round);
+                    INSERT INTO offer(id, order_id, rider_id, round, status, batched_with_order_id, expires_at, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, 'PENDING', ?, clock_timestamp() + interval '30 seconds', clock_timestamp(), clock_timestamp())
+                    """, offerId, orderId, riderId, round, batchedWith);
             jdbc.update("""
                     UPDATE dispatch_job
                     SET status = 'OFFERED', next_attempt_at = NULL, lease_until = NULL, lease_owner = NULL, updated_at = clock_timestamp()
                     WHERE order_id = ?
                     """, orderId);
-            audit(orderId, riderId, "OFFER_CREATED", "{\"offerId\":\"" + offerId + "\",\"round\":" + round + "}");
+            audit(orderId, riderId, "OFFER_CREATED", "{\"offerId\":\"" + offerId + "\",\"round\":" + round
+                    + (batchedWith != null ? ",\"batchedWith\":\"" + batchedWith + "\"" : "") + "}");
             outbox("dispatch.offer.created", orderId,
                     String.format("{\"offerId\":\"%s\",\"orderId\":\"%s\",\"riderId\":\"%s\"}", offerId, orderId, riderId));
             return Optional.of(offerId);
@@ -205,14 +286,15 @@ public class DispatchService {
 
     public List<OfferView> listActiveOffersForRider(String riderId) {
         return jdbc.query("""
-                SELECT id, order_id, expires_at
+                SELECT id, order_id, expires_at, batched_with_order_id
                 FROM offer
                 WHERE rider_id = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
                 ORDER BY created_at ASC
                 """, (rs, rowNum) -> new OfferView(
                 rs.getString("id"),
                 rs.getString("order_id"),
-                rs.getTimestamp("expires_at").toInstant().toString()
+                rs.getTimestamp("expires_at").toInstant().toString(),
+                rs.getString("batched_with_order_id")
         ), riderId);
     }
 
@@ -388,6 +470,35 @@ public class DispatchService {
                     cancelledRiderId != null ? "\"" + cancelledRiderId + "\"" : "null",
                     reason != null ? reason.replace("\"", "") : "CANCELLED"));
         });
+        retryWaitingOrdersNear(orderId);
+    }
+
+    /** Dispatch only needs this to know that a rider can no longer add a second pickup to the trip. */
+    public void handleOrderPickedUp(String orderId) {
+        jdbc.update("""
+                UPDATE assignment SET picked_up_at = clock_timestamp()
+                WHERE order_id = ? AND status = 'ACTIVE' AND picked_up_at IS NULL
+                """, orderId);
+    }
+
+    /**
+     * A slot has just been freed: let the longest-waiting nearby orders search now instead of after their
+     * backoff. Runs in its own transaction and skips locked rows, so it cannot deadlock with other dispatch work.
+     */
+    private void retryWaitingOrdersNear(String finishedOrderId) {
+        jdbc.update("""
+                UPDATE dispatch_job SET next_attempt_at = clock_timestamp(), updated_at = clock_timestamp()
+                WHERE order_id IN (
+                    SELECT w.order_id
+                    FROM dispatch_job w
+                    JOIN dispatch_job f ON f.order_id = ?
+                    WHERE w.status = 'SEARCHING' AND w.next_attempt_at > clock_timestamp()
+                      AND abs(w.pickup_lat - f.pickup_lat) < 0.15 AND abs(w.pickup_lng - f.pickup_lng) < 0.15
+                    ORDER BY w.created_at
+                    LIMIT 10
+                    FOR UPDATE OF w SKIP LOCKED
+                )
+                """, finishedOrderId);
     }
 
     public void handleOrderDelivered(UUID eventId, String orderId, long version) {
@@ -427,6 +538,7 @@ public class DispatchService {
                     WHERE order_id = ?
                     """, version, orderId);
         });
+        retryWaitingOrdersNear(orderId);
     }
 
     public Optional<AssignmentView> getActiveAssignment(String orderId) {
@@ -446,6 +558,7 @@ public class DispatchService {
     public List<String> claimDueSearchingJobs(int limit) {
         String workerId = "worker_" + UUID.randomUUID().toString().substring(0, 8);
         return tx.execute(status -> jdbc.queryForList("""
+                WITH claimed AS (
                 UPDATE dispatch_job
                 SET lease_until = clock_timestamp() + interval '10 seconds',
                     lease_owner = ?
@@ -454,11 +567,12 @@ public class DispatchService {
                     WHERE status = 'SEARCHING'
                       AND (next_attempt_at IS NULL OR next_attempt_at <= clock_timestamp())
                       AND (lease_until IS NULL OR lease_until <= clock_timestamp())
-                    ORDER BY next_attempt_at ASC NULLS FIRST
+                    ORDER BY created_at ASC
                     LIMIT ?
                     FOR UPDATE SKIP LOCKED
                 )
-                RETURNING order_id
+                RETURNING order_id, created_at)
+                SELECT order_id FROM claimed ORDER BY created_at -- Longest-waiting order chooses first
                 """, String.class, workerId, limit));
     }
 

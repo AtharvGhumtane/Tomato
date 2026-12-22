@@ -1,6 +1,7 @@
 package com.tomato.dispatch.messaging;
 
 import com.tomato.dispatch.application.DispatchService;
+import com.tomato.dispatch.application.SurgeMonitor;
 import com.tomato.dispatch.config.RabbitConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,10 +18,12 @@ public class OrderEventConsumer {
     private static final Logger log = LoggerFactory.getLogger(OrderEventConsumer.class);
 
     private final DispatchService dispatchService;
+    private final SurgeMonitor surgeMonitor;
     private final ObjectMapper objectMapper;
 
-    public OrderEventConsumer(DispatchService dispatchService, ObjectMapper objectMapper) {
+    public OrderEventConsumer(DispatchService dispatchService, SurgeMonitor surgeMonitor, ObjectMapper objectMapper) {
         this.dispatchService = dispatchService;
+        this.surgeMonitor = surgeMonitor;
         this.objectMapper = objectMapper;
     }
 
@@ -38,8 +41,10 @@ public class OrderEventConsumer {
                 case "order.ready" -> {
                     double pickupLat = data.path("pickup").path("lat").asDouble();
                     double pickupLng = data.path("pickup").path("lng").asDouble();
-                    boolean shouldSearch = dispatchService.recordOrderReady(eventId, orderId, version, pickupLat, pickupLng);
-                    if (shouldSearch) {
+                    boolean shouldSearch = dispatchService.recordOrderReady(eventId, orderId, version, pickupLat, pickupLng,
+                            coordinate(data.path("dropoff"), "lat"), coordinate(data.path("dropoff"), "lng"));
+                    // In a surge the search worker takes it within 500 ms, after orders that have waited longer
+                    if (shouldSearch && !surgeMonitor.isSurge(pickupLat, pickupLng)) {
                         // Immediate first search right after committing dispatch_job
                         dispatchService.tryCreateOffer(orderId);
                     }
@@ -48,6 +53,7 @@ public class OrderEventConsumer {
                     String reason = data.path("reason").asText("CANCELLED");
                     dispatchService.handleOrderCancelled(eventId, orderId, version, reason);
                 }
+                case "order.picked_up" -> dispatchService.handleOrderPickedUp(orderId);
                 case "order.delivered" -> dispatchService.handleOrderDelivered(eventId, orderId, version);
                 default -> log.debug("Ignoring unhandled event type {} on dispatch.q", type);
             }
@@ -55,5 +61,9 @@ public class OrderEventConsumer {
             log.warn("Failed processing dispatch event: {}", e.getMessage());
             throw new IllegalStateException("Dispatch event processing failed", e);
         }
+    }
+
+    private static Double coordinate(JsonNode point, String axis) {
+        return point.hasNonNull(axis) ? point.path(axis).asDouble() : null;
     }
 }
