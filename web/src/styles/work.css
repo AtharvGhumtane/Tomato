@@ -115,8 +115,12 @@ td { border-top: 1px solid var(--rule); padding: 11px 16px 11px 0; }
 .waiting .title { margin: 0; font-size: clamp(1.6rem, 3.4vw, 2.2rem); }
 .waiting .form { margin-top: 20px; }
 
+@media (max-width: 1180px) {
+  .editor { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 960px) {
-  .board, .editor, .application, .control-areas { grid-template-columns: minmax(0, 1fr); }
+  .board, .application, .control-areas { grid-template-columns: minmax(0, 1fr); }
   .lane { min-height: 0; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .editor .dish { grid-template-columns: 72px minmax(0, 1fr) auto; }

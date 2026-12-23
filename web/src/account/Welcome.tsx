@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { DishPhoto } from '../photos';
 import { Logo } from '../ui';
 
-const DISHES = ['Biryani', 'Masala dosa', 'Vada pav', 'Thali', 'Paneer tikka', 'Pav bhaji', 'Idli', 'Filter coffee'];
+const DISHES = ['Chicken biryani', 'Masala dosa', 'Vada pav', 'Thali', 'Paneer tikka', 'Pav bhaji', 'Idli', 'Filter coffee'];
 
 /** What a visitor sees below the sign-in form. */
 export const Welcome = () => (

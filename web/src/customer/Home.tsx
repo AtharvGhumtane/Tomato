@@ -82,7 +82,12 @@ export function Home() {
   const searching = !!search.text;
 
   const all = everything.data ?? [];
-  const cravings = CRAVINGS.filter((c) => all.some((r) => r.menu.some((m) => m.name.toLowerCase().includes(c.toLowerCase()))));
+  // Each craving shows a dish that searching for it will find
+  const cravings = CRAVINGS.flatMap((words) => {
+    const found = all.flatMap((r) => r.menu).filter((m) => m.name.toLowerCase().includes(words.toLowerCase()));
+    const dish = found.find((m) => photoFor(m.name)) ?? found[0];
+    return dish ? [{ words, dish: dish.name }] : [];
+  });
   const dishes = dishesToTry(all).filter(({ dish }) => !vegetarian || dish.vegetarian);
 
   return (
@@ -98,10 +103,10 @@ export function Home() {
       {open.length > 0 && <Running orders={open} />}
       {cravings.length > 0 && (
         <ul className="cravings" aria-label="Popular searches">
-          {cravings.map((c) => (
+          {cravings.map(({ words: c, dish }) => (
             <li key={c}>
               <button className="craving" aria-pressed={text === c} onClick={() => setText(text === c ? '' : c)}>
-                <DishPhoto dish={c} />
+                <DishPhoto dish={dish} />
                 {c}
               </button>
             </li>
