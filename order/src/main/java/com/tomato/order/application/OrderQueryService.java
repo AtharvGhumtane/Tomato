@@ -20,7 +20,15 @@ public class OrderQueryService {
     public record Step(String status, String at) {}
     public record OrderView(String id, String status, String payment_state, long total, RestaurantRef restaurant,
                             String assigned_rider_id, Point pickup, Point dropoff, String created_at,
-                            List<Item> items, List<Step> timeline, Integer review_stars) {}
+                            List<Item> items, List<Step> timeline, Integer review_stars) {
+
+        /** For view-only admins, whose password is public: shows the area, about 1 km wide, instead of the door. */
+        public OrderView withRoughAddress() {
+            Point area = new Point(Math.round(dropoff.lat() * 100) / 100.0, Math.round(dropoff.lng() * 100) / 100.0);
+            return new OrderView(id, status, payment_state, total, restaurant, assigned_rider_id, pickup, area,
+                    created_at, items, timeline, review_stars);
+        }
+    }
 
     private final NamedParameterJdbcTemplate jdbc;
 

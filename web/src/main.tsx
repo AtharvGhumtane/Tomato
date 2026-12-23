@@ -2,12 +2,13 @@ import '@fontsource-variable/figtree';
 import { Bike, ChefHat, ClipboardList, MessageSquareText, ReceiptText, ShoppingBag, SquareMenu, Store, UserRoundCheck } from 'lucide-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { GoogleFinish } from './account/Google';
 import { Login } from './account/Login';
 import { Partner } from './account/Partner';
 import { Profile } from './account/Profile';
 import { SignUp } from './account/SignUp';
+import { Tour, TourEntry } from './account/Tour';
 import { Applications } from './admin/Applications';
 import { Control } from './admin/Control';
 import { Moderation } from './admin/Moderation';
@@ -39,6 +40,16 @@ function BasketLink() {
 
 function App() {
   const { user } = useSession();
+  const { pathname } = useLocation();
+  if (/^\/tour(\/|$)/.test(pathname)) {
+    return (
+      <Routes>
+        <Route path="/tour" element={<Tour />} />
+        <Route path="/tour/:role" element={<TourEntry />} />
+        <Route path="*" element={<Navigate to="/tour" replace />} />
+      </Routes>
+    );
+  }
   switch (user?.role) {
     case undefined:
       return (
@@ -88,6 +99,7 @@ function App() {
     case 'ADMIN':
       return (
         <Shell wide tabs={[['/', 'Orders', ClipboardList], ['/approvals', 'Approvals', UserRoundCheck], ['/reviews', 'Reviews', MessageSquareText]]}>
+          {user!.readOnly && <p className="notice board-notice">You are looking around in view-only mode. Buttons that change something will be refused.</p>}
           <Routes>
             <Route path="/" element={<Control />} />
             <Route path="/approvals" element={<Applications />} />

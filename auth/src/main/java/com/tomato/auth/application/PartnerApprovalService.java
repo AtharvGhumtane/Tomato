@@ -18,7 +18,14 @@ public class PartnerApprovalService {
     private static final int MAX_LISTED = 200;
 
     public record ApplicationView(String id, String role, String status, String name, String email, String vehicle,
-                                  String restaurant_name, Double lat, Double lng, String reason, String applied_at) {}
+                                  String restaurant_name, Double lat, Double lng, String reason, String applied_at) {
+
+        /** For view-only admins, whose password is public: "asha@example.com" becomes "a•••@example.com". */
+        public ApplicationView withHiddenEmail() {
+            String hidden = email.charAt(0) + "•••" + email.substring(email.indexOf('@'));
+            return new ApplicationView(id, role, status, name, hidden, vehicle, restaurant_name, lat, lng, reason, applied_at);
+        }
+    }
 
     private final PartnerApplicationRepository applications;
     private final PartnerClient partnerClient;

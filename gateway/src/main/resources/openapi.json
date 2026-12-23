@@ -3,7 +3,7 @@
   "info": {
     "title": "Tomato Live API",
     "version": "1.0.0",
-    "description": "Order dispatch, payment, live tracking and support. Get a token from /api/auth/login or /api/eval/actors and send it as a Bearer token."
+    "description": "Order dispatch, payment, live tracking and support. Get a token from /api/auth/login or /api/eval/actors and send it as a Bearer token. Tokens of the view-only admin (demo-reviewer) get 403 for every request that is not a GET."
   },
   "servers": [
     {

@@ -33,22 +33,24 @@ public class AdminApplicationController {
     @GetMapping
     public Map<String, List<ApplicationView>> list(@RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
                                                    @RequestParam(defaultValue = "PENDING") Status status) {
-        requireAdmin(authorization);
-        return Map.of("applications", approvals.list(status));
+        boolean readOnly = requireAdmin(authorization).readOnly();
+        List<ApplicationView> applications = approvals.list(status);
+        return Map.of("applications", readOnly
+                ? applications.stream().map(ApplicationView::withHiddenEmail).toList() : applications);
     }
 
     @PostMapping("/{id}/decision")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void decide(@RequestHeader(HttpHeaders.AUTHORIZATION) String authorization, @PathVariable String id,
                        @Valid @RequestBody DecisionRequest req) {
-        approvals.decide(id, req.approve(), req.reason(), requireAdmin(authorization));
+        approvals.decide(id, req.approve(), req.reason(), requireAdmin(authorization).id());
     }
 
-    private String requireAdmin(String authorization) {
+    private TokenService.Actor requireAdmin(String authorization) {
         TokenService.Actor actor = tokens.readUserToken(authorization);
         if (actor.role() != Role.ADMIN) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only admins can review applications");
         }
-        return actor.id();
+        return actor;
     }
 }

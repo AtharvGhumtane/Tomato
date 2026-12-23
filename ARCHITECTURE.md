@@ -248,7 +248,8 @@ The services that publish events also have an `outbox`, and the ones that consum
 - **Tokens:** only `auth` holds the private keys that sign tokens (RS256). The gateway and the services have the public keys and check every token. Calls between services use separate tokens with a separate key.
 - **Ownership:** each service checks that the order, offer or menu belongs to the caller. A valid token alone is not enough.
 - **Passwords** are stored with BCrypt. The admin login is off until `ADMIN_PASSWORD` is set.
-- **Test hooks:** `/api/eval/actors` returns `404` unless `EVAL_ENABLED=true`.
+- **View-only admin:** its token carries `read_only`. The gateway refuses every request that is not a `GET`, so new endpoints are covered without extra code. Its password is public, so it sees emails and addresses only partly.
+- **Test hooks:** `/api/eval/actors` returns `404` unless `EVAL_ENABLED=true`. The view-only admin and the sample data need `DEMO_DATA_ENABLED=true`.
 - **Rate limits** are per user, or per IP before login. Webhooks are not limited, so a payment is never refused for being one too many.
 
 ## Trade-offs

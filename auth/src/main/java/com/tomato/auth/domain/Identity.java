@@ -23,6 +23,9 @@ public class Identity {
     @Column(nullable = false)
     private boolean enabled = true;
 
+    @Column(name = "read_only", nullable = false)
+    private boolean readOnly;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -55,6 +58,7 @@ public class Identity {
     public String getLogin() { return login; }
     public String getPasswordHash() { return passwordHash; }
     public boolean isEnabled() { return enabled; }
+    public boolean isReadOnly() { return readOnly; }
     public Instant getCreatedAt() { return createdAt; }
     public String getAccountId() { return accountId; }
     public Instant getLastUsedAt() { return lastUsedAt; }

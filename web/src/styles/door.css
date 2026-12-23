@@ -36,6 +36,25 @@
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-top: 24px; border-top: 1px solid var(--rule); color: var(--ink-soft); font-size: .94rem; }
 .foot .logo { color: var(--ink); }
 
+/* Tour for people who look at the project */
+.tour { max-width: 1040px; margin: 0 auto; padding: clamp(20px, 4vw, 48px) var(--gap) 64px; }
+.tour .door-home { margin-bottom: clamp(24px, 5vw, 48px); }
+.tour .title { margin-bottom: 10px; }
+.tour-lead { max-width: 60ch; font-size: 1.1rem; color: var(--ink-soft); }
+.tour-roles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 28px 0 44px; }
+.tour-role { height: 100%; display: flex; flex-direction: column; gap: 6px; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+.tour-role:hover { border-color: var(--tomato); box-shadow: var(--lift); }
+.tour-role > .lucide { margin-bottom: 8px; color: var(--tomato); }
+.tour-role strong { font-size: 1.25rem; }
+.tour-go { margin-top: auto; padding-top: 12px; color: var(--tomato-dark); font-weight: 700; }
+.tour-steps { display: grid; gap: 14px; margin: 18px 0 32px; }
+.tour-steps li { display: flex; gap: 16px; align-items: flex-start; }
+.tour-steps strong { display: block; }
+.tour-number { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: #fff; font-weight: 800; }
+.tour-links { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 28px; font-weight: 700; }
+.tour-links a { color: var(--tomato-dark); }
+.tour-wait { padding: 80px 20px; text-align: center; font-size: 1.2rem; }
+
 @media (max-width: 900px) {
   .door-hero { min-height: 0; align-items: start; }
   .door-hero::after { background: linear-gradient(#120b0880, #120b08c0); }
@@ -47,4 +66,8 @@
   .partner-cards { grid-template-columns: minmax(0, 1fr); }
   .partner-card { min-height: 300px; }
   .partner-rider { min-height: 350px; }
+  .tour-roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 460px) {
+  .tour-roles { grid-template-columns: minmax(0, 1fr); }
 }

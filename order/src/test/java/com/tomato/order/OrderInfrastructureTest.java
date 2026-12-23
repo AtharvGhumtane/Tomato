@@ -1,6 +1,7 @@
 package com.tomato.order;
 
 import com.sun.net.httpserver.HttpServer;
+import com.tomato.order.application.DemoOrders;
 import com.tomato.order.application.OrderQueryService;
 import com.tomato.order.application.StatusTransitionService;
 import com.tomato.order.messaging.MessageCleanup;
@@ -53,6 +54,8 @@ class OrderInfrastructureTest {
         r.add("spring.datasource.password", postgres::getPassword);
         r.add("spring.rabbitmq.host", rabbit::getHost);
         r.add("spring.rabbitmq.port", () -> rabbit.getMappedPort(5672));
+        r.add("DEMO_DATA_ENABLED", () -> "true");
+        r.add("DEMO_CLEANUP_MS", () -> "600000");
         r.add("DISPATCH_BASE_URL", () -> "http://localhost:" + startSlowDispatch());
     }
 
@@ -185,6 +188,50 @@ class OrderInfrastructureTest {
 
     @Autowired
     private OrderQueryService orderQueryService;
+
+    @Autowired
+    private DemoOrders demoOrders;
+
+    @Test
+    void sampleOrdersAreCompleteAndAddedOnlyOnce() {
+        demoOrders.run(null); // The first run happened at startup
+        assertEquals(6, jdbc.queryForObject("SELECT count(*) FROM orders WHERE id LIKE 'order_sample_%'", Integer.class));
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT count(*) FROM orders o WHERE o.id LIKE 'order_sample_%'
+                AND o.total <> (SELECT sum(line_total) FROM order_item i WHERE i.order_id = o.id)
+                """, Integer.class));
+        assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM review WHERE id LIKE 'review_order_sample_%'", Integer.class));
+
+        var own = orderQueryService.listOrders("customer_demo", "CUSTOMER");
+        assertEquals(2, own.size());
+        assertEquals(5, own.get(0).timeline().size());
+        assertEquals(new OrderQueryService.Point(19.08, 72.88), own.get(0).withRoughAddress().dropoff());
+    }
+
+    @Test
+    void onlyAbandonedDemoOrdersAreClosed() {
+        insertOrder("demo_ready", "READY", 40);
+        insertOrder("demo_collected", "PICKED_UP", 40);
+        insertOrder("demo_active", "READY", 40);
+        insertOrder("other_kitchen", "READY", 40);
+        jdbc.update("INSERT INTO restaurant(id, owner_identity_id, name, pickup_lat, pickup_lng) VALUES ('r_real', 'owner_real', 'Real', 19, 72)");
+        jdbc.update("UPDATE orders SET restaurant_id = 'r_real' WHERE id = 'other_kitchen'");
+        jdbc.update("UPDATE orders SET customer_id = 'c_demo' WHERE id IN ('demo_ready', 'demo_collected', 'demo_active', 'other_kitchen')");
+        jdbc.update("UPDATE orders SET updated_at = now() - interval '31 minutes' WHERE id IN ('demo_ready', 'demo_collected', 'other_kitchen')");
+
+        demoOrders.closeAbandonedOrders();
+
+        assertEquals("CANCELLED", statusOf("demo_ready"));
+        assertEquals("DELIVERED", statusOf("demo_collected"));
+        assertEquals("READY", statusOf("demo_active"));
+        assertEquals("READY", statusOf("other_kitchen"));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM outbox WHERE event_type = 'order.delivered' "
+                + "AND aggregate_id = 'demo_collected'", Integer.class), "Dispatch must hear about it to free the rider");
+    }
+
+    private String statusOf(String orderId) {
+        return jdbc.queryForObject("SELECT status FROM orders WHERE id = ?", String.class, orderId);
+    }
 
     @Test
     void cleanupRemovesOnlyOldFinishedMessages() {

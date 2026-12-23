@@ -25,7 +25,7 @@ public class TokenService {
 
     public static final long USER_TOKEN_SECONDS = 3600;
 
-    public record Actor(String id, Role role) {}
+    public record Actor(String id, Role role, boolean readOnly) {}
 
     private final PrivateKey userPrivateKey;
     private final PublicKey userPublicKey;
@@ -40,12 +40,18 @@ public class TokenService {
     }
 
     public String issueUserToken(String actorId, Role role) {
+        return issueUserToken(actorId, role, false);
+    }
+
+    /** With {@code readOnly} the gateway lets this token read, but refuses every change. */
+    public String issueUserToken(String actorId, Role role, boolean readOnly) {
         Instant now = Instant.now();
         return Jwts.builder()
                 .issuer("tomato-auth")
                 .subject(actorId)
                 .audience().add("tomato-api").and()
                 .claim("role", role.name())
+                .claim("read_only", readOnly ? true : null)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusSeconds(USER_TOKEN_SECONDS)))
                 .signWith(userPrivateKey, Jwts.SIG.RS256)
@@ -57,7 +63,8 @@ public class TokenService {
         try {
             Claims claims = Jwts.parser().verifyWith(userPublicKey).requireAudience("tomato-api").build()
                     .parseSignedClaims(authorization.substring("Bearer ".length())).getPayload();
-            return new Actor(claims.getSubject(), Role.valueOf(claims.get("role", String.class)));
+            return new Actor(claims.getSubject(), Role.valueOf(claims.get("role", String.class)),
+                    Boolean.TRUE.equals(claims.get("read_only", Boolean.class)));
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "A valid bearer token is required");
         }

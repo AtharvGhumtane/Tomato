@@ -1,6 +1,7 @@
 package com.tomato.auth;
 
 import com.sun.net.httpserver.HttpServer;
+import com.tomato.auth.config.DemoDataRunner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +55,7 @@ class AccountFlowTest {
         r.add("spring.datasource.username", postgres::getUsername);
         r.add("spring.datasource.password", postgres::getPassword);
         r.add("ADMIN_PASSWORD", () -> "admin-test-password");
+        r.add("DEMO_DATA_ENABLED", () -> "true");
         r.add("ORDER_BASE_URL", () -> stub);
         r.add("DISPATCH_BASE_URL", () -> stub);
         r.add("GOOGLE_TOKEN_URL", () -> stub + "/token");
@@ -311,6 +313,33 @@ class AccountFlowTest {
             Future<Reply> no = pool.submit(() -> post("/api/admin/applications/" + id + "/decision", admin, "{\"approve\":false}"));
             assertEquals(Set.of(204, 409), Set.of(yes.get().status(), no.get().status()));
         }
+    }
+
+    @Test
+    void viewOnlyAdminsSeeApplicationsWithHiddenEmails() {
+        String rider = signUp("Ravi", "ravi@example.com", "RIDER", ",\"vehicle\":\"SCOOTER\"").token();
+        String reviewer = logIn("demo-reviewer", "demo1234").token();
+        assertEquals("ADMIN", claim(reviewer, "role"));
+        assertEquals("true", claim(reviewer, "read_only"));
+
+        JsonNode seen = get("/api/admin/applications", reviewer).body().path("applications").get(0);
+        assertEquals(claim(rider, "sub"), seen.path("id").asString());
+        assertEquals("r•••@example.com", seen.path("email").asString());
+        assertEquals("ravi@example.com",
+                get("/api/admin/applications", admin()).body().path("applications").get(0).path("email").asString());
+    }
+
+    @Test
+    void demoDataCanBeAddedTwiceAndTurnedOff() {
+        for (int i = 0; i < 2; i++) {
+            new DemoDataRunner(jdbc, true).run(null);
+            assertEquals(2, get("/api/admin/applications", admin()).body().path("applications").size());
+        }
+        new DemoDataRunner(jdbc, false).run(null);
+        assertEquals(401, logIn("demo-reviewer", "demo1234").status());
+        new DemoDataRunner(jdbc, true).run(null);
+        assertEquals(200, logIn("demo-reviewer", "demo1234").status());
+        assertEquals(401, logIn("meera.joshi@example.com", "demo1234").status());
     }
 
     @Test

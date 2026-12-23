@@ -65,6 +65,7 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
                         .parseSignedClaims(token).getPayload();
                 request.setAttribute("actorId", claims.getSubject());
                 request.setAttribute("actorRole", claims.get("role", String.class));
+                request.setAttribute("readOnly", Boolean.TRUE.equals(claims.get("read_only", Boolean.class)));
             }
         } catch (Exception e) {
             ApiErrorWriter.write(request, response, objectMapper, HttpStatus.UNAUTHORIZED.value(),

@@ -206,7 +206,8 @@ public class AccountService {
     private Session startSession(Identity identity) {
         identity.markUsed();
         identities.save(identity);
-        return new Session(tokens.issueUserToken(identity.getId(), identity.getRole()), TokenService.USER_TOKEN_SECONDS);
+        return new Session(tokens.issueUserToken(identity.getId(), identity.getRole(), identity.isReadOnly()),
+                TokenService.USER_TOKEN_SECONDS);
     }
 
     private Identity identity(String id) {

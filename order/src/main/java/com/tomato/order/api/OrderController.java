@@ -44,8 +44,11 @@ public class OrderController {
 
     @GetMapping
     public Map<String, List<OrderQueryService.OrderView>> listOrders(HttpServletRequest httpReq) {
-        return Map.of("orders", orderQueryService.listOrders(
-                (String) httpReq.getAttribute("actorId"), (String) httpReq.getAttribute("actorRole")));
+        List<OrderQueryService.OrderView> orders = orderQueryService.listOrders(
+                (String) httpReq.getAttribute("actorId"), (String) httpReq.getAttribute("actorRole"));
+        boolean readOnly = Boolean.TRUE.equals(httpReq.getAttribute("readOnly"));
+        return Map.of("orders", readOnly
+                ? orders.stream().map(OrderQueryService.OrderView::withRoughAddress).toList() : orders);
     }
 
     @GetMapping("/{id}")

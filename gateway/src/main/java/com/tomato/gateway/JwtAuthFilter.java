@@ -5,6 +5,7 @@ import io.jsonwebtoken.Jwts;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -73,6 +74,12 @@ public class JwtAuthFilter implements WebFilter, Ordered {
             if (claims.getSubject() == null || claims.get("role", String.class) == null) {
                 return apiErrorWriter.write(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
                         "A valid bearer token is required");
+            }
+            // Every public request passes here, so new endpoints are covered too
+            HttpMethod method = exchange.getRequest().getMethod();
+            if (Boolean.TRUE.equals(claims.get("read_only", Boolean.class))
+                    && method != HttpMethod.GET && method != HttpMethod.HEAD) {
+                return apiErrorWriter.write(exchange, HttpStatus.FORBIDDEN, "FORBIDDEN", "This is a view-only account");
             }
             exchange.getAttributes().put(USER_ID_ATTRIBUTE, claims.getSubject());
         } catch (Exception e) {

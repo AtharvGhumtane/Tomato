@@ -2,6 +2,8 @@
 
 Food-delivery backend with rider dispatch, signed payment webhooks, live tracking and grounded AI support. Built with **Java 21** and **Spring Boot 4.1**.
 
+**To look around quickly**, open `/tour` in the web app: one click for each role, and seven steps that follow an order from the kitchen to the door.
+
 - [Feature status](#feature-status)
 - [Architecture](#architecture), with diagrams, data model and trade-offs in [ARCHITECTURE.md](ARCHITECTURE.md)
 - [Run locally](#run-locally)
@@ -97,9 +99,14 @@ Never commit `.env` or `secrets/`.
 | Customer | `demo-customer` | `demo1234` |
 | Restaurant | `demo-restaurant` | `demo1234` |
 | Rider | `demo-rider` | `demo1234` |
+| Admin, view-only | `demo-reviewer` | `demo1234` |
 | Admin | `demo-admin` | `ADMIN_PASSWORD` from `.env`; the login is off while it is empty |
 
-The admin approves new restaurants and riders and can hide reviews. For many test users at once, set `EVAL_ENABLED=true` and call `POST /api/eval/actors`.
+The admin approves new restaurants and riders and can hide reviews. The view-only admin sees the same pages, with emails and addresses partly hidden, and every change is refused.
+
+`demo-reviewer` needs `DEMO_DATA_ENABLED=true`. This also adds made-up orders, reviews and applications, and closes demo orders that were left unfinished for 30 minutes.
+
+For many test users at once, set `EVAL_ENABLED=true` and call `POST /api/eval/actors`.
 
 To try the API step by step, import `postman/tomato-live.postman_collection.json` and run it from top to bottom. Set its `webhookSecret` variable to your `PAYMENT_WEBHOOK_SECRET`.
 
@@ -127,7 +134,7 @@ The simulator needs the running stack with `EVAL_ENABLED=true`, and reads the we
 
 Use a Linux server with 8 GB of memory, and point a domain at it. Open ports 80 and 443 only.
 
-1. Follow steps 1 and 2 above on the server. Also set `DOMAIN` in `.env`, `EVAL_ENABLED=true` if the evaluators need test actors, and `DEMO_PAYMENTS_ENABLED=true` if they should be able to pay in the web app.
+1. Follow steps 1 and 2 above on the server. Also set `DOMAIN` in `.env`, and for people who review the project also `EVAL_ENABLED=true` (test actors), `DEMO_PAYMENTS_ENABLED=true` (paying in the web app) and `DEMO_DATA_ENABLED=true` (tour, view-only admin and sample data).
 2. Start with the production file, which adds HTTPS, memory limits and daily backups:
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait

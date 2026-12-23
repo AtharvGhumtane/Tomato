@@ -109,6 +109,7 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:3000}
       EVAL_ENABLED: ${EVAL_ENABLED:-false}
+      DEMO_DATA_ENABLED: ${DEMO_DATA_ENABLED:-false}
     volumes:
       - ./secrets/user_jwt_private.pem:/run/secrets/user_jwt_private.pem:ro
       - ./secrets/service_jwt_private.pem:/run/secrets/service_jwt_private.pem:ro
@@ -135,6 +136,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/order_db
       SPRING_DATASOURCE_USERNAME: ${ORDER_DB_USER:-order_user}
       SPRING_DATASOURCE_PASSWORD: ${ORDER_DB_PASSWORD:-change_me_order_db}
+      DEMO_DATA_ENABLED: ${DEMO_DATA_ENABLED:-false}
       RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
       RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
       RABBITMQ_USER: ${RABBITMQ_USER:-tomato_mq}
