@@ -157,6 +157,18 @@ class MenuAndReviewTest {
     }
 
     @Test
+    void errorsNameTheFieldThatIsWrong() {
+        Reply invalid = addDish("", 40);
+        assertEquals("Invalid value for name", invalid.message());
+        assertFalse(invalid.body().path("error").path("details").path("name").asString().isBlank());
+
+        Reply wrongType = post("/api/restaurants/r_new/menu", owner,
+                "{\"section\":\"S\",\"name\":\"Idli\",\"price\":\"cheap\",\"vegetarian\":true}");
+        assertEquals(400, wrongType.status());
+        assertEquals("Invalid value for price", wrongType.message());
+    }
+
+    @Test
     void dishesAddedAtTheSameMomentAllSurvive() throws Exception {
         try (ExecutorService pool = Executors.newFixedThreadPool(10)) {
             List<Callable<Integer>> calls = new ArrayList<>();

@@ -151,6 +151,21 @@ class DispatchRaceTest {
     }
 
     @Test
+    void acceptAfterTheWorkerExpiredTheOfferIsAlsoGoneAndTheNextRiderGetsIt() {
+        seedRider("r_slow", 1, 19.076, 72.8777);
+        seedRider("r_next", 1, 19.080, 72.8777);
+        ready("late", 19.076, 19.1);
+        String offerId = dispatchService.tryCreateOffer("late").orElseThrow();
+        jdbc.update("UPDATE offer SET expires_at = clock_timestamp() - interval '1 second' WHERE id = ?", offerId);
+        assertEquals(1, dispatchService.expireDueOffers());
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> dispatchService.acceptOffer("r_slow", offerId));
+        assertEquals(HttpStatus.GONE, ex.getStatusCode());
+        assertEquals("r_next", offeredRider("late"));
+    }
+
+    @Test
     void duplicateAcceptIsIdempotent() {
         seedRider("r_dup", 2, 19.076, 72.8777);
         String orderId = "order_dup_" + UUID.randomUUID();
@@ -305,6 +320,9 @@ class DispatchRaceTest {
 
         riderController.updateLocation("r_new", here, asRider);
         assertEquals(Set.of("r_new"), locationService.onlineRiderPositions().keySet());
+
+        jdbc.update("DELETE FROM rider WHERE id = 'r_new'");
+        riderController.updateLocation("r_new", here, asRider); // Only the first ping reads PostgreSQL
 
         internalRiderController.provision(new InternalRiderController.ProvisionRiderRequest("r_eval", 2, 19.076, 72.8777));
         assertEquals(Set.of("r_new", "r_eval"), locationService.onlineRiderPositions().keySet());

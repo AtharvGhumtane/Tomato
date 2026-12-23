@@ -26,6 +26,13 @@ class AuthControllerTest {
     }
 
     @Test
+    void evalRidersCarryTwoOrdersUnlessToldOtherwise() {
+        var near = new EvalActorController.NearPoint(19.076, 72.8777);
+        assertEquals(2, new EvalActorController.EvalActorsRequest(1, 1, 1, near, null).rider_capacity());
+        assertEquals(5, new EvalActorController.EvalActorsRequest(1, 1, 1, near, 5).rider_capacity());
+    }
+
+    @Test
     void tokenServiceIssuesUserAndServiceTokens() {
         TokenService tokenService = new TokenService("/nonexistent/user.pem", "/nonexistent/svc.pem");
         String userToken = tokenService.issueUserToken("customer_1", Role.CUSTOMER);

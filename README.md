@@ -2,6 +2,32 @@
 
 Food-delivery backend with rider dispatch, signed payment webhooks, live tracking and grounded AI support. Built with **Java 21** and **Spring Boot 4.1**.
 
+- [Feature status](#feature-status)
+- [Architecture](#architecture), with diagrams, data model and trade-offs in [ARCHITECTURE.md](ARCHITECTURE.md)
+- [Run locally](#run-locally)
+- [Test logins](#test-logins)
+- [Tests](#tests)
+- [Deploy with HTTPS](#deploy-with-https)
+- [AI usage log](#ai-usage-log)
+
+## Feature status
+
+| | Feature | Status | Where to look |
+| --- | --- | --- | --- |
+| M1 | Login, four roles, validation, one error format | Done | `auth`, `gateway` |
+| M2 | Order states, cancellation, idempotent creation | Done | `order`: `StatusTransitionService`, `OrderService` |
+| M3 | Rider locations in Redis GEO, offline after 60 seconds | Done | `dispatch`: `LocationService` |
+| M4 | Nearest rider, 30-second offers, capacity, no double assignment | Done | `dispatch`: `DispatchService` |
+| M5 | Live tracking over SSE with ETA | Done | `tracking` |
+| M6 | Signed, idempotent payment webhook; accept only after payment | Done | `payment`: `WebhookService` |
+| M7 | AI support from real order data, delay reasons for operations | Done | `ai-support` |
+| G1 | Dispatch race tests | Done | `DispatchRaceTest` |
+| G2 | Simulator with 200 orders or more and 100 moving riders | Done | `scripts/Simulator.java` |
+| Bonus | Batching, surge-aware assignment, rate limiting | Done | [Bonus features](#bonus-features) |
+| Extra | Web app, sign-up, Google login, menus, search, reviews | Done | `web`, `auth`, `order` |
+
+**Not included:** real payments and refunds. The webhook is real, but no payment provider is connected, and refunds are only marked for someone to handle.
+
 ## Architecture
 
 Seven backend services and a web app on a private Docker network. PostgreSQL has a separate database and user for each service that stores data, Redis holds rider locations and rate limits, and RabbitMQ carries events between services.
@@ -14,8 +40,8 @@ Seven backend services and a web app on a private Docker network. PostgreSQL has
 | `dispatch` | Rider locations and capacity, 30-second offers, atomic assignment, surge handling, batching |
 | `payment` | Webhook signature check, replay protection, refund flags |
 | `tracking` | Live tracking over SSE, with ETA |
-| `web` | Web app for customers, kitchens, riders and admins |
 | `ai-support` | Order questions answered by Gemini and checked against real order data |
+| `web` | Web app for customers, kitchens, riders and admins |
 
 ### How it stays correct
 
@@ -64,9 +90,22 @@ To pay for orders in the web app, set `DEMO_PAYMENTS_ENABLED=true`. This stands 
 
 Never commit `.env` or `secrets/`.
 
+## Test logins
+
+| Role | Login | Password |
+| --- | --- | --- |
+| Customer | `demo-customer` | `demo1234` |
+| Restaurant | `demo-restaurant` | `demo1234` |
+| Rider | `demo-rider` | `demo1234` |
+| Admin | `demo-admin` | `ADMIN_PASSWORD` from `.env`; the login is off while it is empty |
+
+The admin approves new restaurants and riders and can hide reviews. For many test users at once, set `EVAL_ENABLED=true` and call `POST /api/eval/actors`.
+
+To try the API step by step, import `postman/tomato-live.postman_collection.json` and run it from top to bottom. Set its `webhookSecret` variable to your `PAYMENT_WEBHOOK_SECRET`.
+
 ## Web app
 
-React and TypeScript, in `web/`. Create an account, or sign in as `demo-customer`, `demo-restaurant` and `demo-rider` (password `demo1234`) in separate browser tabs to follow one order from every side: order as the customer, cook it as the kitchen, deliver it as the rider. The rider's "Test ride" drives the route by itself. Admins sign in as `demo-admin` with `ADMIN_PASSWORD` to approve new restaurants and riders and to hide reviews.
+React and TypeScript, in `web/`. Create an account, or use the [test logins](#test-logins) in separate browser tabs to follow one order from every side: order as the customer, cook it as the kitchen, deliver it as the rider. The rider's "Test ride" drives the route by itself.
 
 ```bash
 cd web && npm install && npm run dev    # http://localhost:5173, uses the API on port 8080
@@ -106,3 +145,16 @@ gunzip -c backups/<file>.sql.gz | docker exec -i tomato-postgres sh -c 'psql -U 
 ```
 
 Two errors about the `postgres` user already existing are expected. Any other error needs attention.
+
+## AI usage log
+
+The architecture and data design are my own. AI tools helped to build, review and test the code.
+
+| When | Tool | Used for |
+| --- | --- | --- |
+| 22 December | GitHub Copilot | First code review and fixes to the order flow and messaging |
+| 22 December | Claude Code | Fixes to retries, webhook replays and tracking; rate limiting, surge and batching; HTTPS deployment; web app; accounts, menus, search and reviews |
+| 23 December | Claude Code | Gemini timeouts and fallback, web app redesign, phone and tablet layouts |
+| 24 December | Claude Code | Check against the requirements, `ARCHITECTURE.md`, clearer errors, test runs |
+
+Commits made with an AI tool name it as co-author. The app itself uses Gemini only to answer support questions.

@@ -816,7 +816,7 @@
           "Riders"
         ],
         "summary": "Accept an offer within 30 seconds",
-        "description": "Role: the same RIDER. No body needed. Accepting the same offer again returns the same result.",
+        "description": "Role: the same RIDER. No body needed. Accepting the same offer again returns the same result. After 30 seconds the answer is 410.",
         "parameters": [
           {
             "name": "id",
@@ -3000,7 +3000,14 @@
                 "example": "req_123"
               },
               "details": {
-                "type": "object"
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "For an invalid request: each wrong field and why",
+                "example": {
+                  "quantity": "must be greater than or equal to 1"
+                }
               }
             }
           }
@@ -3069,8 +3076,7 @@
           "riders",
           "restaurants",
           "customers",
-          "near",
-          "rider_capacity"
+          "near"
         ],
         "properties": {
           "riders": {
@@ -3098,7 +3104,8 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 20,
-            "example": 2
+            "example": 2,
+            "default": 2
           }
         }
       },

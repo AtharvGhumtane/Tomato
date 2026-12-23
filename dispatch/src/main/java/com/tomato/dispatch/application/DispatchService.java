@@ -350,6 +350,11 @@ public class DispatchService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Assignment is no longer active");
             }
 
+            // The expiry worker was faster; answer the same as when this call finds the deadline passed
+            if ("EXPIRED".equals(offerStatus)) {
+                throw new ResponseStatusException(HttpStatus.GONE, "Offer expired");
+            }
+
             if (!"OFFERED".equals(jobStatus) || !"PENDING".equals(offerStatus)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Offer is no longer actionable (status=" + offerStatus + ")");
             }

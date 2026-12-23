@@ -37,7 +37,12 @@ public class EvalActorController {
             @Min(0) @Max(100) int restaurants,
             @Min(0) @Max(1000) int customers,
             @NotNull @Valid NearPoint near,
-            @Min(1) @Max(20) int rider_capacity) {}
+            @Min(1) @Max(20) Integer rider_capacity) {
+
+        public EvalActorsRequest {
+            rider_capacity = rider_capacity == null ? 2 : rider_capacity;
+        }
+    }
 
     public record RiderActor(String id, String token, int capacity) {}
     public record SimpleActor(String id, String token) {}

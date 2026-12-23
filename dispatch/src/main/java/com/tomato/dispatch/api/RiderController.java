@@ -14,6 +14,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/api/riders")
@@ -22,6 +24,8 @@ public class RiderController {
     private final LocationService locationService;
     private final DispatchService dispatchService;
     private final RiderRepository riderRepository;
+    /** Riders are never deleted, so each is looked up once and later pings only write to Redis. */
+    private final Set<String> knownRiders = ConcurrentHashMap.newKeySet();
 
     public RiderController(LocationService locationService, DispatchService dispatchService,
                            RiderRepository riderRepository) {
@@ -41,8 +45,11 @@ public class RiderController {
             @Valid @RequestBody LocationRequest req,
             HttpServletRequest httpReq) {
         requireSameRider(id, httpReq);
-        if (!riderRepository.existsById(id)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This rider is not approved yet");
+        if (!knownRiders.contains(id)) {
+            if (!riderRepository.existsById(id)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This rider is not approved yet");
+            }
+            knownRiders.add(id);
         }
         Instant receivedAt = locationService.recordLocation(id, req.lat(), req.lng());
         return Map.of("rider_id", id, "received_at", receivedAt.toString());
