@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api, type Order, type Review } from './api';
 import { clock, day } from './format';
 import { useAction, usePoll } from './hooks';
-import { Button, Problem } from './ui';
+import { Avatar, Button, Problem } from './ui';
 
 const SCALE = [1, 2, 3, 4, 5];
 
@@ -34,6 +34,7 @@ function ReviewRow({ review, onChange }: { review: Review; onChange?: () => Prom
   const { busy, error, run } = useAction();
   return (
     <li className={review.hidden ? 'review-hidden' : ''}>
+      <Avatar name={review.author ?? 'A customer'} />
       <p>
         <strong>{review.author ?? 'A customer'}</strong>{' '}
         <span className="hint">
@@ -42,7 +43,7 @@ function ReviewRow({ review, onChange }: { review: Review; onChange?: () => Prom
         {review.hidden && <strong> Hidden from customers</strong>}
       </p>
       <Stars count={review.stars} />
-      {review.comment && <p>{review.comment}</p>}
+      {review.comment && <p className="review-words">{review.comment}</p>}
       {onChange && (
         <Button look="quiet" busy={!!busy} onClick={() => run('hide', async () => (await api.hideReview(review.id, !review.hidden), onChange()))}>
           {review.hidden ? 'Show again' : 'Hide'}

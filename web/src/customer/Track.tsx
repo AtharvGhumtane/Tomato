@@ -1,18 +1,20 @@
+import { Bike, Check, CookingPot, House, PackageCheck, ReceiptText, SendHorizontal, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, trackOrder, type Order, type Status, type Tracking } from '../api';
 import { clock, isOpen, readableAnswer, rupees, shortId } from '../format';
 import { useAction, usePoll } from '../hooks';
 import { MapView, type Marker } from '../Map';
+import { DishPhoto } from '../photos';
 import { RateOrder } from '../Reviews';
 import { Button, Empty, Problem } from '../ui';
 
-const STEPS: [Status, string][] = [
-  ['PLACED', 'Order placed'],
-  ['ACCEPTED', 'Kitchen started'],
-  ['READY', 'Food ready'],
-  ['PICKED_UP', 'Rider left'],
-  ['DELIVERED', 'At your door'],
+const STEPS: [Status, string, LucideIcon][] = [
+  ['PLACED', 'Order placed', ReceiptText],
+  ['ACCEPTED', 'Kitchen started', CookingPot],
+  ['READY', 'Food ready', PackageCheck],
+  ['PICKED_UP', 'Rider left', Bike],
+  ['DELIVERED', 'At your door', House],
 ];
 const RANK = Object.fromEntries(STEPS.map(([s], i) => [s, i])) as Record<Status, number>;
 
@@ -69,8 +71,8 @@ function Ask({ orderId }: { orderId: string }) {
       )}
       <form onSubmit={submit}>
         <input value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={300} aria-label="Your question" placeholder="Type a question" />
-        <Button busy={!!busy} look="line">
-          {busy ? 'Checking…' : 'Ask'}
+        <Button busy={!!busy}>
+          {busy ? 'Checking…' : 'Ask'} <SendHorizontal size={18} aria-hidden="true" />
         </Button>
       </form>
       <Problem>{error}</Problem>
@@ -143,12 +145,16 @@ export function Track() {
           <p>{order.payment_state === 'PAID' ? `${rupees(order.total)} is marked for refund. Our team handles refunds by hand.` : 'You were not charged.'}</p>
         ) : (
           <ol className="line">
-            {STEPS.map(([step, words], i) => (
-              <li key={step} className={i < RANK[status] || status === 'DELIVERED' ? 'done' : i === RANK[status] ? 'now' : ''} aria-current={i === RANK[status] ? 'step' : undefined}>
-                <span>{words}</span>
-                <time>{at[step] ? clock(at[step]) : ''}</time>
-              </li>
-            ))}
+            {STEPS.map(([step, words, Icon], i) => {
+              const done = i < RANK[status] || status === 'DELIVERED';
+              return (
+                <li key={step} className={done ? 'done' : i === RANK[status] ? 'now' : ''} aria-current={i === RANK[status] ? 'step' : undefined}>
+                  <span className="line-icon">{done ? <Check size={17} aria-hidden="true" /> : <Icon size={17} aria-hidden="true" />}</span>
+                  <span>{words}</span>
+                  <time>{at[step] ? clock(at[step]) : ''}</time>
+                </li>
+              );
+            })}
           </ol>
         )}
 
@@ -168,9 +174,10 @@ export function Track() {
         )}
         <Problem>{action.error}</Problem>
 
-        <ul className="bill-lines">
+        <ul className="bill-lines card">
           {order.items.map((i) => (
             <li key={i.name}>
+              <DishPhoto dish={i.name} />
               <span>
                 {i.quantity} × {i.name}
               </span>

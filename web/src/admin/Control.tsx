@@ -1,3 +1,4 @@
+import { CircleCheckBig } from 'lucide-react';
 import { useState } from 'react';
 import { api, type Delay, type Order } from '../api';
 import { clock, day, isOpen, minutesSince, rupees, shortId, statusSince, STATUS_WORDS } from '../format';
@@ -60,11 +61,26 @@ export function Control() {
   const [openOnly, setOpenOnly] = useState(true);
   const shown = orders.data?.filter((o) => !openOnly || isOpen(o.status));
   const busy = areas.data?.filter((a) => a.surge) ?? [];
+  const sum = (key: 'waiting_orders' | 'online_riders' | 'free_slots') => areas.data?.reduce((total, a) => total + a[key], 0) ?? '–';
+  const tiles: [string, number | string][] = [
+    ['Orders waiting for a rider', sum('waiting_orders')],
+    ['Riders online', sum('online_riders')],
+    ['Free places with riders', sum('free_slots')],
+    ['Areas short of riders', areas.data ? busy.length : '–'],
+  ];
 
   return (
     <>
       <h1 className="title">{busy.length ? 'More orders than riders' : 'Riders are keeping up'}</h1>
       <Problem>{areas.error ?? orders.error}</Problem>
+      <dl className="tiles">
+        {tiles.map(([words, value]) => (
+          <div key={words}>
+            <dt>{words}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
       <div className="control-areas">
         <div className="control-map">
           <MapView
@@ -73,6 +89,7 @@ export function Control() {
             fitKey={String(!!areas.data?.length)}
           />
         </div>
+        <div className="card scroll">
         <table>
           <caption>Areas with riders online or orders waiting</caption>
           <thead>
@@ -102,6 +119,7 @@ export function Control() {
             )}
           </tbody>
         </table>
+        </div>
       </div>
       <div className="board-top">
         <h2>Latest orders</h2>
@@ -111,9 +129,9 @@ export function Control() {
         </label>
       </div>
       {shown?.length === 0 ? (
-        <Empty title="No unfinished orders">Untick the box above to see finished ones.</Empty>
+        <Empty icon={CircleCheckBig} title="No unfinished orders">Untick the box above to see finished ones.</Empty>
       ) : (
-        <div className="scroll">
+        <div className="card scroll">
           <table className="orders">
             <thead>
               <tr>

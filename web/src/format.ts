@@ -21,6 +21,9 @@ export function km(a: Point, b: Point): number {
 export const distance = (value: number) =>
   value < 0.95 ? `${Math.max(50, Math.round((value * 1000) / 50) * 50)} m` : `${value.toFixed(1)} km`;
 
+/** A guess for people choosing a kitchen: 20 minutes to cook, then the ride at 20 km/h on roads 1.4 times as long. */
+export const roughMinutes = (away: number) => Math.ceil((20 + ((away * 1.4) / 20) * 60) / 5) * 5;
+
 /** Moves from a towards b by at most the given distance. */
 export function stepTowards(a: Point, b: Point, stepKm: number): Point {
   const total = km(a, b);

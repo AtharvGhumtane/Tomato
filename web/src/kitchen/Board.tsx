@@ -1,3 +1,4 @@
+import { Bell, CookingPot, PackageCheck, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, type Order, type Status } from '../api';
@@ -6,10 +7,10 @@ import { useAction, useNow, usePoll } from '../hooks';
 import { Button, Problem } from '../ui';
 
 // Minutes before a ticket turns red; the same limits the server uses to call an order late
-const COLUMNS: { status: Status; title: string; limit: number; empty: string }[] = [
-  { status: 'PLACED', title: 'New', limit: 5, empty: 'New orders appear here by themselves.' },
-  { status: 'ACCEPTED', title: 'Cooking', limit: 20, empty: 'Nothing on the stove.' },
-  { status: 'READY', title: 'Waiting for rider', limit: 15, empty: 'Nothing on the counter.' },
+const COLUMNS: { status: Status; title: string; icon: LucideIcon; limit: number; empty: string }[] = [
+  { status: 'PLACED', title: 'New', icon: Bell, limit: 5, empty: 'New orders appear here by themselves.' },
+  { status: 'ACCEPTED', title: 'Cooking', icon: CookingPot, limit: 20, empty: 'Nothing on the stove.' },
+  { status: 'READY', title: 'Waiting for rider', icon: PackageCheck, limit: 15, empty: 'Nothing on the counter.' },
 ];
 const REASONS = ['Out of ingredients', 'Kitchen is closing', 'Too many orders'];
 
@@ -114,9 +115,9 @@ export function Board() {
             .filter((o) => o.status === c.status && o.payment_state === 'PAID')
             .toSorted((a, b) => statusSince(a).localeCompare(statusSince(b)));
           return (
-            <section key={c.status} aria-label={c.title}>
+            <section key={c.status} className={`lane lane-${c.status}`} aria-label={c.title}>
               <h2>
-                {c.title} <span>{tickets.length}</span>
+                <c.icon size={20} aria-hidden="true" /> {c.title} <span>{tickets.length}</span>
               </h2>
               {data && tickets.length === 0 && <p className="hint">{c.empty}</p>}
               <ul>

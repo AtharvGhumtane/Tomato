@@ -1,7 +1,8 @@
-import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/figtree';
+import { Bike, ChefHat, ClipboardList, MessageSquareText, ReceiptText, ShoppingBag, SquareMenu, Store, UserRoundCheck } from 'lucide-react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { GoogleFinish } from './account/Google';
 import { Login } from './account/Login';
 import { Partner } from './account/Partner';
@@ -10,7 +11,7 @@ import { SignUp } from './account/SignUp';
 import { Applications } from './admin/Applications';
 import { Control } from './admin/Control';
 import { Moderation } from './admin/Moderation';
-import { BasketProvider } from './basket';
+import { BasketProvider, useBasket } from './basket';
 import { Checkout } from './customer/Checkout';
 import { Home } from './customer/Home';
 import { Menu } from './customer/Menu';
@@ -20,8 +21,21 @@ import { Board } from './kitchen/Board';
 import { MenuEditor } from './kitchen/MenuEditor';
 import { Ride } from './rider/Ride';
 import { SessionProvider, useSession } from './session';
-import './styles.css';
+import './styles/base.css';
+import './styles/door.css';
+import './styles/customer.css';
+import './styles/work.css';
 import { Shell } from './ui';
+
+function BasketLink() {
+  const { count } = useBasket();
+  return count ? (
+    <Link to="/checkout" className="bar-basket" aria-label={`Basket, ${count} ${count === 1 ? 'dish' : 'dishes'}`}>
+      <ShoppingBag size={20} aria-hidden="true" />
+      {count}
+    </Link>
+  ) : null;
+}
 
 function App() {
   const { user } = useSession();
@@ -37,7 +51,7 @@ function App() {
     case 'CUSTOMER':
       return (
         <BasketProvider key={user!.id}>
-          <Shell links={[['/', 'Kitchens'], ['/orders', 'Orders']]}>
+          <Shell tabs={[['/', 'Kitchens', Store], ['/orders', 'Orders', ReceiptText]]} extra={<BasketLink />}>
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/kitchen/:id" element={<Menu />} />
@@ -52,7 +66,7 @@ function App() {
       );
     case 'RESTAURANT':
       return (
-        <Shell wide links={[['/', 'Orders'], ['/menu', 'Menu']]} key={user!.id}>
+        <Shell wide tabs={[['/', 'Orders', ChefHat], ['/menu', 'Menu', SquareMenu]]} key={user!.id}>
           <Routes>
             <Route path="/" element={<Partner><Board /></Partner>} />
             <Route path="/menu" element={<Partner><MenuEditor /></Partner>} />
@@ -63,7 +77,7 @@ function App() {
       );
     case 'RIDER':
       return (
-        <Shell links={[['/', 'Deliveries']]} key={user!.id}>
+        <Shell tabs={[['/', 'Deliveries', Bike]]} key={user!.id}>
           <Routes>
             <Route path="/" element={<Partner><Ride /></Partner>} />
             <Route path="/profile" element={<Profile />} />
@@ -73,7 +87,7 @@ function App() {
       );
     case 'ADMIN':
       return (
-        <Shell wide links={[['/', 'Orders'], ['/approvals', 'Approvals'], ['/reviews', 'Reviews']]}>
+        <Shell wide tabs={[['/', 'Orders', ClipboardList], ['/approvals', 'Approvals', UserRoundCheck], ['/reviews', 'Reviews', MessageSquareText]]}>
           <Routes>
             <Route path="/" element={<Control />} />
             <Route path="/approvals" element={<Applications />} />

@@ -1,3 +1,4 @@
+import { House, Store } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, type Offer, type Order, type Point, type Restaurant } from '../api';
 import { distance, isOpen, km, shortId, stepTowards } from '../format';
@@ -18,21 +19,28 @@ function OfferCard({ offer, me, kitchens, now, onAccept, busy }: { offer: Offer;
   return (
     <li className="offer">
       <p className="offer-left">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="28" />
+          <circle cx="32" cy="32" r="28" pathLength={OFFER_SECONDS} strokeDasharray={`${left} ${OFFER_SECONDS}`} />
+        </svg>
         <strong>{left}</strong> seconds to accept
       </p>
-      <progress max={OFFER_SECONDS} value={left} aria-hidden="true" />
       <h2>{kitchen?.name ?? 'New delivery'}</h2>
       {offer.batched_with_order_id && <p className="offer-pair">Goes with order {shortId(offer.batched_with_order_id)}, which you are collecting</p>}
       <dl>
         {pickup && (
           <div>
-            <dt>To the kitchen</dt>
+            <dt>
+              <Store size={18} aria-hidden="true" /> To the kitchen
+            </dt>
             <dd>{distance(km(me, pickup))}</dd>
           </div>
         )}
         {pickup && dropoff && (
           <div>
-            <dt>Then to the customer</dt>
+            <dt>
+              <House size={18} aria-hidden="true" /> Then to the customer
+            </dt>
             <dd>{distance(km(pickup, dropoff))}</dd>
           </div>
         )}
@@ -143,7 +151,7 @@ export function Ride() {
         <MapView label="Your route" markers={markers} line={target && [me, target]} fitKey={jobs.map((j) => j.id + j.status).join()} center={me} />
       </div>
       <div className="ride-side">
-        <div className="ride-top">
+        <div className={online ? 'ride-top ride-on' : 'ride-top'}>
           <h1>{online ? 'You are online' : 'You are offline'}</h1>
           <Button look={online ? 'line' : 'solid'} onClick={() => setOnline(!online)}>
             {online ? 'Go offline' : 'Go online'}

@@ -1,3 +1,4 @@
+import { Bike, ChefHat, ShoppingBag, type LucideIcon } from 'lucide-react';
 import type { JoinableRole, Point, Profile, RoleRequest, Vehicle } from '../api';
 import { MapView } from '../Map';
 import { LocateButton } from '../ui';
@@ -15,6 +16,8 @@ const NOTES: Record<JoinableRole, string> = {
   RESTAURANT: 'After a short check',
   RIDER: 'After a short check',
 };
+
+const ICONS: Record<JoinableRole, LucideIcon> = { CUSTOMER: ShoppingBag, RESTAURANT: ChefHat, RIDER: Bike };
 
 export type RoleDraft = { role: JoinableRole; vehicle: Vehicle; restaurant: string; at?: Point };
 export const newDraft = (role: JoinableRole = 'CUSTOMER'): RoleDraft => ({ role, vehicle: 'SCOOTER', restaurant: '' });
@@ -36,13 +39,17 @@ export function RoleFields({ draft, onChange, choices = ['CUSTOMER', 'RESTAURANT
       {choices.length > 1 && (
         <fieldset className="choices">
           <legend>I want to</legend>
-          {choices.map((role) => (
-            <label key={role}>
-              <input type="radio" name="role" checked={draft.role === role} onChange={() => onChange({ ...draft, role })} />
-              <strong>{ROLE_WORDS[role]}</strong>
-              <span>{NOTES[role]}</span>
-            </label>
-          ))}
+          {choices.map((role) => {
+            const Icon = ICONS[role];
+            return (
+              <label key={role}>
+                <input type="radio" name="role" checked={draft.role === role} onChange={() => onChange({ ...draft, role })} />
+                <Icon size={24} aria-hidden="true" />
+                <strong>{ROLE_WORDS[role]}</strong>
+                <span>{NOTES[role]}</span>
+              </label>
+            );
+          })}
         </fieldset>
       )}
       {draft.role === 'RIDER' && (

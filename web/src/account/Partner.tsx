@@ -25,7 +25,7 @@ function Waiting({ onApproved }: { onApproved: () => void }) {
   const who = role.restaurant?.name ?? 'your rider account';
   if (role.status === 'PENDING') {
     return (
-      <div className="waiting">
+      <div className="waiting card">
         <h1 className="title">We are checking {who}</h1>
         <p>{role.role === 'RIDER' ? 'You can go online as soon as we approve you.' : 'You can add dishes and take orders as soon as we approve it.'} This page changes by itself.</p>
         <p>
@@ -35,7 +35,7 @@ function Waiting({ onApproved }: { onApproved: () => void }) {
     );
   }
   return (
-    <div className="waiting">
+    <div className="waiting card">
       <h1 className="title">We could not approve {who}</h1>
       <p>{role.reason ? `Reason: ${role.reason}` : 'No reason was given.'}</p>
       <ApplyAgain

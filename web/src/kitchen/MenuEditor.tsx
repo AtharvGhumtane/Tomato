@@ -1,7 +1,9 @@
+import { Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { api, type Dish, type MenuItem, type Restaurant } from '../api';
 import { rupees } from '../format';
 import { useAction, usePoll } from '../hooks';
+import { DishPhoto } from '../photos';
 import { ReviewList } from '../Reviews';
 import { Button, DietMark, Problem, Rating } from '../ui';
 
@@ -74,9 +76,11 @@ function DishRow({ kitchen, item, sections, onChange }: { kitchen: string; item:
   }
   return (
     <li className={item.available ? 'dish' : 'dish dish-out'}>
-      <DietMark vegetarian={item.vegetarian} />
+      <DishPhoto dish={item.name} />
       <div>
-        <h3>{item.name}</h3>
+        <h3>
+          <DietMark vegetarian={item.vegetarian} /> {item.name}
+        </h3>
         {item.description && <p>{item.description}</p>}
         <Problem>{error}</Problem>
       </div>
@@ -117,7 +121,9 @@ function KitchenMenu({ kitchen, onChange }: { kitchen: Restaurant; onChange: () 
         {adding ? (
           <DishForm sections={sections} onSave={async (dish) => (await api.addDish(kitchen.id, dish), onChange())} onClose={() => setAdding(false)} />
         ) : (
-          <Button onClick={() => setAdding(true)}>Add a dish</Button>
+          <Button onClick={() => setAdding(true)}>
+            <Plus size={18} aria-hidden="true" /> Add a dish
+          </Button>
         )}
         {sections.map((section) => (
           <section key={section}>
@@ -132,7 +138,7 @@ function KitchenMenu({ kitchen, onChange }: { kitchen: Restaurant; onChange: () 
           </section>
         ))}
       </div>
-      <aside>
+      <aside className="card">
         <h2>What customers say</h2>
         <Rating value={kitchen.rating} count={kitchen.rating_count} />
         <ReviewList restaurantId={kitchen.id} />

@@ -1,3 +1,4 @@
+import { UserRoundCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { VEHICLE_WORDS } from '../account/RoleFields';
 import { api, type Application, type RoleView } from '../api';
@@ -22,7 +23,7 @@ function Card({ application: a, onChange }: { application: Application; onChange
     void decide(false);
   };
   return (
-    <li className="application">
+    <li className="application card">
       <div>
         <p className="hint">
           {a.role === 'RIDER' ? 'Rider' : 'Restaurant'}, applied {day(a.applied_at)} at {clock(a.applied_at)}
@@ -94,7 +95,7 @@ export function Applications() {
       </div>
       <Problem>{error}</Problem>
       {data?.length === 0 && (
-        <Empty title={status === 'PENDING' ? 'Nobody is waiting' : 'Nothing here yet'}>New restaurants and riders appear here by themselves.</Empty>
+        <Empty icon={UserRoundCheck} title={status === 'PENDING' ? 'Nobody is waiting' : 'Nothing here yet'}>New restaurants and riders appear here by themselves.</Empty>
       )}
       <ul className="applications">
         {shown?.map((a) => (

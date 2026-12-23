@@ -1,0 +1,5 @@
+body { max-width: 720px; margin: 40px auto; padding: 0 16px; font: 16px/1.5 system-ui, sans-serif; color: #1d1d24; }
+ul { padding: 0; list-style: none; }
+li { display: flex; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid #e7e7ec; overflow-wrap: anywhere; }
+img { flex: none; object-fit: cover; border-radius: 10px; }
+a { color: #b32413; }

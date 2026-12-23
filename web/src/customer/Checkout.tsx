@@ -1,3 +1,4 @@
+import { ShieldCheck, ShoppingBag } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, type Point } from '../api';
@@ -5,6 +6,7 @@ import { useBasket } from '../basket';
 import { distance, km, rupees } from '../format';
 import { useAction, usePoll } from '../hooks';
 import { MapView } from '../Map';
+import { DishPhoto } from '../photos';
 import { Button, Empty, LocateButton, Problem } from '../ui';
 
 const ATTEMPT = 'tomato.attempt';
@@ -37,7 +39,7 @@ export function Checkout() {
 
   if (!basket.count) {
     return (
-      <Empty title="Your basket is empty">
+      <Empty icon={ShoppingBag} title="Your basket is empty">
         <Link to="/">Pick a kitchen</Link>
       </Empty>
     );
@@ -85,6 +87,7 @@ export function Checkout() {
         <ul className="bill-lines">
           {basket.lines.map((l) => (
             <li key={l.name}>
+              <DishPhoto dish={l.name} />
               <span>
                 {l.quantity} × {l.name}
               </span>
@@ -110,7 +113,9 @@ export function Checkout() {
         ) : (
           <Problem>{error}</Problem>
         )}
-        <p className="hint">Demo payment. No money is taken.</p>
+        <p className="hint bill-safe">
+          <ShieldCheck size={16} aria-hidden="true" /> Demo payment. No money is taken.
+        </p>
       </aside>
     </div>
   );

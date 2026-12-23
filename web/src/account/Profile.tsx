@@ -1,10 +1,11 @@
+import { LogOut } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { api, type JoinableRole, type Profile as ProfileData, type RoleView } from '../api';
 import { day } from '../format';
 import { useAction, usePoll } from '../hooks';
 import { useSession } from '../session';
-import { Button, Problem } from '../ui';
+import { Avatar, Button, Problem } from '../ui';
 import { newDraft, ROLE_WORDS, RoleFields, toRequest, VEHICLE_WORDS } from './RoleFields';
 
 const STATUS_NOTE: Record<RoleView['status'], string> = { APPROVED: '', PENDING: 'Being checked', REJECTED: 'Not approved' };
@@ -30,7 +31,7 @@ function Roles({ profile }: { profile: ProfileData }) {
   };
 
   return (
-    <section>
+    <section className="card">
       <h2>What you do here</h2>
       <ul className="roles">
         {profile.roles.map((r) => (
@@ -152,7 +153,8 @@ export function Profile() {
   const { data: profile, error, reload } = usePoll(api.me, 60_000);
   return (
     <div className="profile">
-      <header>
+      <header className="card">
+        <Avatar large name={profile?.name ?? ' '} />
         <h1 className="title">{profile?.name ?? 'Your profile'}</h1>
         {profile && (
           <p className="hint">
@@ -166,13 +168,13 @@ export function Profile() {
             signOut();
           }}
         >
-          Sign out
+          <LogOut size={18} aria-hidden="true" /> Sign out
         </Button>
       </header>
       <Problem>{error}</Problem>
       {profile && <Roles key={profile.role} profile={profile} />}
       {profile?.email && (
-        <section>
+        <section className="card">
           <h2>Your details</h2>
           <NameForm key={profile.name} current={profile.name} onSaved={reload} />
           {profile.has_password && <PasswordForm />}

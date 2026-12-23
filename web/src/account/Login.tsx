@@ -6,6 +6,7 @@ import { useSession } from '../session';
 import { Button, Problem } from '../ui';
 import { Door } from './Door';
 import { GoogleButton } from './Google';
+import { Welcome } from './Welcome';
 
 const GOOGLE_PROBLEMS: Record<string, string> = {
   failed: 'Google sign-in did not work. Try again.',
@@ -25,7 +26,7 @@ export function Login() {
   };
 
   return (
-    <Door>
+    <Door below={<Welcome />}>
       <section>
         <form className="form" onSubmit={submit}>
           <h2>Sign in</h2>

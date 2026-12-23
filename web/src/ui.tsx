@@ -1,26 +1,43 @@
+import { LocateFixed, Star, UserRound, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import type { Point } from './api';
 
-export function Shell({ links = [], children, wide }: { links?: [string, string][]; children: ReactNode; wide?: boolean }) {
+export const Logo = () => (
+  <span className="logo">
+    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+      <ellipse cx="16" cy="18.5" rx="13" ry="11.5" fill="var(--tomato)" />
+      <path d="M16 3v6M16 10l-8-3 4 5-3 3 7-2 7 2-3-3 4-5z" fill="var(--leaf)" stroke="var(--leaf)" strokeWidth="2" strokeLinejoin="round" />
+    </svg>
+    Tomato <span className="logo-live">Live</span>
+  </span>
+);
+
+export type Tab = [to: string, label: string, icon: LucideIcon];
+
+/** On a phone the tabs move to the bottom of the screen. */
+export function Shell({ tabs, extra, children, wide }: { tabs: Tab[]; extra?: ReactNode; children: ReactNode; wide?: boolean }) {
   const { pathname } = useLocation();
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
   return (
-    <div className={wide ? 'wide' : undefined}>
+    <div className={wide ? 'shell wide' : 'shell'}>
       <header className="bar">
-        <NavLink to="/" className="wordmark">
-          Tomato Live
-        </NavLink>
-        <nav aria-label="Main">
-          {links.map(([to, label]) => (
-            <NavLink key={to} to={to} end>
-              {label}
-            </NavLink>
-          ))}
-          <NavLink to="/profile">Profile</NavLink>
-        </nav>
+        <div className="bar-in">
+          <NavLink to="/" className="bar-home" aria-label="Tomato Live, home">
+            <Logo />
+          </NavLink>
+          <nav aria-label="Main">
+            {[...tabs, ['/profile', 'Profile', UserRound] as Tab].map(([to, label, Icon]) => (
+              <NavLink key={to} to={to} end>
+                <Icon size={20} aria-hidden="true" />
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+          {extra}
+        </div>
       </header>
       <main className="page">{children}</main>
     </div>
@@ -47,8 +64,13 @@ export const Problem = ({ children }: { children?: ReactNode }) =>
     </p>
   ) : null;
 
-export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => (
+export const Empty = ({ title, icon: Icon, children }: { title: string; icon?: LucideIcon; children?: ReactNode }) => (
   <div className="empty">
+    {Icon && (
+      <span className="empty-icon">
+        <Icon size={34} aria-hidden="true" />
+      </span>
+    )}
     <h2>{title}</h2>
     <p>{children}</p>
   </div>
@@ -70,6 +92,7 @@ export function LocateButton({ onFound }: { onFound: (point: Point) => void }) {
   return (
     <>
       <Button type="button" look="line" onClick={locate}>
+        <LocateFixed size={18} aria-hidden="true" />
         Use my location
       </Button>
       {note && <p className="hint">{note}</p>}
@@ -77,10 +100,16 @@ export function LocateButton({ onFound }: { onFound: (point: Point) => void }) {
   );
 }
 
-export const Rating = ({ value, count }: { value: number | null; count: number }) =>
-  value === null ? null : (
+/** Kitchens without a review yet are marked as new when `orNew` is set. */
+export const Rating = ({ value, count, orNew }: { value: number | null; count: number; orNew?: boolean }) =>
+  value === null ? (
+    orNew ? <span className="badge badge-new">New</span> : null
+  ) : (
     <span className="rating">
-      <span aria-hidden="true">★</span> {value.toFixed(1)} from {count} {count === 1 ? 'review' : 'reviews'}
+      <span className="badge">
+        <Star size={13} fill="currentColor" aria-hidden="true" /> {value.toFixed(1)}
+      </span>{' '}
+      from {count} {count === 1 ? 'review' : 'reviews'}
     </span>
   );
 
@@ -89,22 +118,9 @@ export const DietMark = ({ vegetarian }: { vegetarian: boolean }) => (
   <span className={vegetarian ? 'diet' : 'diet diet-meat'} role="img" aria-label={vegetarian ? 'Vegetarian' : 'Not vegetarian'} />
 );
 
-const SIGNS: Record<string, string> = {
-  restaurant_demo: 'sign-tiffin',
-  restaurant_dosa: 'sign-dosa',
-  restaurant_biryani: 'sign-biryani',
-  restaurant_chaat: 'sign-chaat',
-};
-
-const PAINTS = ['sign-lime', 'sign-rose', 'sign-indigo', 'sign-clay'];
-
-/** Kitchens that join later get one of four paints. It depends only on the id, so it never changes. */
-const paintFor = (id: string) => PAINTS[[...id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 9973, 7) % PAINTS.length];
-
-/** Each kitchen has its own painted board: one typeface, different widths and paint. */
-export const Sign = ({ id, name, as: Tag = 'span', line }: { id: string; name: string; as?: 'h1' | 'h2' | 'span'; line?: string }) => (
-  <span className={`sign ${SIGNS[id] ?? paintFor(id)} ${name.length > 20 ? 'sign-long' : ''}`}>
-    <Tag className="sign-name">{name}</Tag>
-    {line && <span className="sign-line">{line}</span>}
+/** A person's first letter in a circle. */
+export const Avatar = ({ name, large }: { name: string; large?: boolean }) => (
+  <span className={large ? 'avatar avatar-large' : 'avatar'} aria-hidden="true">
+    {name.trim().charAt(0).toUpperCase()}
   </span>
 );
