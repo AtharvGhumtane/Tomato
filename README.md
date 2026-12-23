@@ -148,13 +148,14 @@ Two errors about the `postgres` user already existing are expected. Any other er
 
 ## AI usage log
 
-The architecture and data design are my own. AI tools helped to build, review and test the code.
+I chose a tool for each stage of the work:
 
-| When | Tool | Used for |
+| Stage | Tool | Used for |
 | --- | --- | --- |
-| 22 December | GitHub Copilot | First code review and fixes to the order flow and messaging |
-| 22 December | Claude Code | Fixes to retries, webhook replays and tracking; rate limiting, surge and batching; HTTPS deployment; web app; accounts, menus, search and reviews |
-| 23 December | Claude Code | Gemini timeouts and fallback, web app redesign, phone and tablet layouts |
-| 24 December | Claude Code | Check against the requirements, `ARCHITECTURE.md`, clearer errors, test runs |
+| Understanding | ChatGPT, Gemini | Learning the problem statement |
+| System design | Eraser AI | Drawing and visualizing the architecture |
+| First version, 21 December | Google Antigravity with Gemini | Project setup and the early build |
+| First review, 22 December | GitHub Copilot | Code review and fixes to the order flow and messaging |
+| Main build, from 22 December | Claude Code | Fixes to retries, webhook replays and tracking; rate limiting, surge and batching; HTTPS deployment; web app; accounts, menus, search and reviews; tests and `ARCHITECTURE.md` |
 
-Commits made with an AI tool name it as co-author. The app itself uses Gemini only to answer support questions.
+Commits made with Copilot or Claude Code name the tool as co-author. The app itself uses Gemini only to answer support questions.
