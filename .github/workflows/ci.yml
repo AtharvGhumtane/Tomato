@@ -20,7 +20,12 @@ jobs:
           cache: 'maven'
 
       - name: Build and test with Maven
-        run: mvn clean verify
+        shell: bash # stops on a Maven error even though the output also goes to a file
+        run: mvn -B clean verify | tee maven.log
+
+      - name: Show failed tests
+        if: failure()
+        run: python3 .github/scripts/show_failed_tests.py
 
       - name: Build Docker images
         run: docker compose build
