@@ -52,6 +52,9 @@ class MenuAndReviewTest {
         r.add("spring.datasource.url", postgres::getJdbcUrl);
         r.add("spring.datasource.username", postgres::getUsername);
         r.add("spring.datasource.password", postgres::getPassword);
+        // Far fewer connections than parallel requests: a request that needs two at once would get stuck
+        r.add("spring.datasource.hikari.maximum-pool-size", () -> "3");
+        r.add("spring.datasource.hikari.connection-timeout", () -> "5000");
         r.add("JWT_USER_PUBLIC_KEY_PATH", () -> userKey);
         r.add("SERVICE_JWT_PUBLIC_KEY_PATH", () -> serviceKey);
         r.add("AUTH_BASE_URL", MenuAndReviewTest::startAuth);

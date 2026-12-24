@@ -5,6 +5,8 @@ server:
 spring:
   application:
     name: tomato-order
+  jpa:
+    open-in-view: false # otherwise a request keeps one connection and can wait forever for a second
   flyway:
     enabled: true
     locations: classpath:db/migration

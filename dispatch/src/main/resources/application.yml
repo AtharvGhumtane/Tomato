@@ -5,6 +5,8 @@ server:
 spring:
   application:
     name: tomato-dispatch
+  jpa:
+    open-in-view: false # otherwise a request keeps one connection and can wait forever for a second
   task:
     scheduling:
       pool:
