@@ -2,7 +2,9 @@
 
 Food-delivery backend with rider dispatch, signed payment webhooks, live tracking and grounded AI support. Built with **Java 21** and **Spring Boot 4.1**.
 
-**To look around quickly**, open `/tour` in the web app: one click for each role, and seven steps that follow an order from the kitchen to the door.
+**Live:** <https://tomatolive-app.duckdns.org> · [API docs](https://tomatolive-app.duckdns.org/docs)
+
+**To look around quickly**, open the [tour](https://tomatolive-app.duckdns.org/tour): one click for each role, and seven steps that follow an order from the kitchen to the door.
 
 - [Feature status](#feature-status)
 - [Architecture](#architecture), with diagrams, data model and trade-offs in [ARCHITECTURE.md](ARCHITECTURE.md)
@@ -128,7 +130,16 @@ cd web && npm test                      # Web app
 java scripts/Simulator.java 300 60      # 300 orders in 60 seconds, 100 moving riders; ends with PASS or FAIL
 ```
 
-The simulator needs the running stack with `EVAL_ENABLED=true`, and reads the webhook secret from `.env`.
+The simulator needs the running stack with `EVAL_ENABLED=true`, and reads the webhook secret from `.env`. Set `TOMATO_BASE_URL` to test another server.
+
+Result on the live server, measured over the internet on 26 December 2026 with `Simulator.java 300 120` (AWS `m7i-flex.large`: 2 vCPUs, 8 GB):
+
+| | |
+| --- | --- |
+| Orders | 300 created: 270 delivered, 30 cancelled on purpose |
+| Double assignments, riders over capacity | 0 |
+| Failed requests | 0, and all 2,696 location updates accepted |
+| Time to create an order | p50 53 ms, p95 145 ms, max 428 ms |
 
 ## Deploy with HTTPS
 
