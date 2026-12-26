@@ -58,7 +58,7 @@ Seven backend services and a web app on a private Docker network. PostgreSQL has
 ### Bonus features
 
 - **Rate limiting:** per user, or per IP for login and sign-up. Over the limit returns `429` with `Retry-After`.
-- **Surge-aware assignment:** when an area has more waiting orders than free riders, the search widens from 10 to 15 km and the longest-waiting order goes first. Admins can see it at `GET /api/admin/dispatch/surge`.
+- **Surge-aware assignment:** when an area has more waiting orders than free riders, the search widens from 10 to 15 km. When a rider becomes free, the nearby order that waited longest searches first. Admins can see it at `GET /api/admin/dispatch/surge`.
 - **Batching:** a rider still on the way to collect one order can get a second if both trips fit together.
 
 ### Accounts and restaurants

@@ -115,7 +115,7 @@ sequenceDiagram
 
 **No rider found.** The job is tried again after 2 seconds, then a little later each time, up to 30 seconds. When a rider becomes free, orders waiting nearby are tried at once.
 
-**Surge and batching.** When an area has more waiting orders than free riders, the search widens to 15 km and the order that waited longest goes first. A rider who has not collected their first order yet can get a second one if both pickups are within 500 m, both drop-offs within 1.5 km, and neither customer's food travels over 2 km extra.
+**Surge and batching.** When an area has more waiting orders than free riders, the search widens to 15 km. When a rider becomes free, the nearby order that waited longest searches first. Otherwise each waiting order retries on its own timer, so a newer one can sometimes find a rider earlier. A rider who has not collected their first order yet can get a second one if both pickups are within 500 m, both drop-offs within 1.5 km, and neither customer's food travels over 2 km extra.
 
 ## Rider locations at scale
 
